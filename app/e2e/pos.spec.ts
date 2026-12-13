@@ -174,3 +174,36 @@ test('el admin crea a una persona y el sistema le genera el PIN', async ({ page 
   await page.keyboard.type(pin)
   await expect(page.getByText('Laura')).toBeVisible()
 })
+
+test('quien perdió el acceso ya no entra sin red con su PIN viejo en la tablet', async ({ browser }) => {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const user = (id: string, extra = {}) => api('PUT', `/users/${id}`, { id, name: id, role: 'mesero', newPin: true, ...extra })
+  const pedro = (await user('pedro')).pin
+  const lucia = (await user('lucia')).pin
+  await enter(page, lucia) // las dos entran con red: la tablet guarda sus huellas
+  await page.waitForFunction(() => navigator.serviceWorker.controller)
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await page.keyboard.type(pedro)
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+
+  // a Pedro le generan un PIN nuevo con la sesión abierta: la siguiente sincronización lo saca
+  await user('pedro')
+  await expect(page.getByText('Ya no tienes acceso')).toBeVisible({ timeout: 10_000 })
+  // Lucía queda desactivada mientras Mateo trabaja en la tablet: su huella también se borra
+  await enter(page, pins.mateo)
+  await user('lucia', { active: false, newPin: false })
+  await page.waitForTimeout(4_000) // una sincronización (cada 3 s)
+  await page.getByRole('button', { name: 'Salir' }).click()
+
+  await context.setOffline(true)
+  for (const old of [pedro, lucia]) {
+    await page.keyboard.type(old)
+    const notKnown = page.getByText('ese PIN aún no ha entrado en este dispositivo')
+    await expect(notKnown).toBeVisible()
+    await expect(notKnown).toBeHidden() // el aviso de un PIN no debe contar para el siguiente
+  }
+  await page.keyboard.type(pins.mateo) // quien sigue activo sí entra sin red
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+  await context.close()
+})

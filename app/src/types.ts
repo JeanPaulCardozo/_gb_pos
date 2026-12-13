@@ -8,6 +8,7 @@ export interface User {
   name: string
   role: Role
   active: boolean
+  pinRev?: number // sube con cada PIN nuevo: la huella guardada con uno anterior deja de servir
 }
 
 export interface Attendance {

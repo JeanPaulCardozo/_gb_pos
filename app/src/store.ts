@@ -94,6 +94,8 @@ export function toast(msg: string, kind: 'ok' | 'error' = 'ok') {
 // ---------- API ----------
 class NetError extends Error {}
 class AuthError extends Error {}
+/** La API reconoce el token pero la persona fue desactivada o tiene un PIN nuevo: volver a entrar con él no sirve. */
+class RevokedError extends AuthError {}
 
 async function http<T>(method: string, path: string, body?: unknown, token = ui.token, headers: Record<string, string> = {}): Promise<T> {
   let res: Response
@@ -107,9 +109,9 @@ async function http<T>(method: string, path: string, body?: unknown, token = ui.
   } catch { throw new NetError('Sin conexión con el servidor') }
   // nginx o Funnel arriba pero la API caída: para la cola es lo mismo que no tener red
   if ([502, 503, 504].includes(res.status)) throw new NetError('El servidor no responde')
-  if (res.status === 401 && token) throw new AuthError('Sesión vencida, vuelve a entrar')
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && token) throw data.code === 'revoked' ? new RevokedError(data.message) : new AuthError('Sesión vencida, vuelve a entrar')
   if (!res.ok) throw new Error(data.message ?? `Error ${res.status}`)
   return data as T
 }
@@ -171,6 +173,7 @@ async function drain() {
           retry = setTimeout(drain, RETRY_MS)
           return
         }
+        if (e instanceof RevokedError) { revoke(op.userId, e.message); rev = 0; continue }
         if (e instanceof AuthError) {
           known[op.userId] = { ...who!, token: '' }; save(KNOWN_KEY, known)
           return setUi({ waitingFor: who!.user.name })
@@ -188,6 +191,18 @@ async function drain() {
     if (replayed) rev = 0 // lo hecho sin conexión (ej. facturas provisionales) se reemplaza por lo que guardó la API
     if (!outbox.length) pull()
   }
+}
+/** Alguien perdió el acceso: su huella y su token salen de este dispositivo, y lo que dejó en la cola pasa a rechazados
+ *  (se ve en el aviso rojo) para que no frene lo de los demás. */
+function revoke(id: string, message: string) {
+  const mine = outbox.filter((x) => x.userId === id)
+  if (mine.length) {
+    setUi({ failed: [...ui.failed, ...mine.map((x) => ({ at: x.at, what: describe(x), message }))] }); save(FAILED_KEY, ui.failed)
+    outbox = outbox.filter((x) => x.userId !== id); save(OUTBOX_KEY, outbox)
+    for (const x of mine) settle(x.id, undefined, new Error(message))
+  }
+  delete known[id]; save(KNOWN_KEY, known)
+  if (ui.user?.id === id) { logout(); toast(message, 'error') }
 }
 addEventListener('online', () => drain())
 // lo que se estaba escribiendo no se pierde si la tablet se bloquea o se recarga la página
@@ -235,6 +250,7 @@ async function pull() {
     else apply(r)
   } catch (e) {
     if (e instanceof NetError) { if (ui.online) setUi({ online: false }) }
+    else if (e instanceof RevokedError) revoke(ui.user!.id, e.message)
     else if (e instanceof AuthError) logout()
   } finally { pulling = false }
   if (stale) pull()
@@ -259,6 +275,11 @@ function apply(r: SyncResult) {
     }
     state = d
     persist()
+    // una huella guardada con un PIN viejo, o de alguien desactivado, ya no deja entrar sin red en esta tablet
+    if (d.users.length) for (const [id, k] of Object.entries(known)) {
+      const u = d.users.find((x) => x.id === id)
+      if (!u || !u.active || u.pinRev !== k.user.pinRev) revoke(id, `${k.user.name} ya no tiene acceso con ese PIN`)
+    }
     // un cambio de rol o una desactivación aplica de inmediato también en pantalla
     const self = d.users.find((u) => u.id === ui.user?.id)
     if (self && !self.active) return logout()
