@@ -6,6 +6,12 @@
     <meta name="theme-color" content="#f2f1ed" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f0f0e" media="(prefers-color-scheme: dark)" />
     <title>Maldita Conducta POS</title>
+    <!-- Instalable como app: abre a pantalla completa, sin la barra del navegador -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <!-- Tema elegido con el botón día/noche, aplicado antes de pintar para que no destelle -->
     <script>try { var t = localStorage.getItem('mc-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
