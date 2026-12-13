@@ -23,7 +23,7 @@ export default function Personal() {
       </div>
 
       <div className="card scroll">
-        <div className="row spread"><h3>Equipo</h3><button className="sm" onClick={() => setEdit({ id: uid(), name: '', role: 'mesero', pin: '', active: true })}>+ Nuevo</button></div>
+        <div className="row spread"><h3>Equipo</h3><button className="sm" onClick={() => setEdit({ id: uid(), name: '', role: 'mesero', active: true })}>+ Nuevo</button></div>
         <table>
           <thead><tr><th>Nombre</th><th>Rol</th><th className="num">Horas (7 días)</th><th>Estado</th><th /></tr></thead>
           <tbody>{s.users.map((u) => (
@@ -54,20 +54,36 @@ export default function Personal() {
 
 function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) {
   const { users } = useStore()
-  const [u, setU] = useState({ ...initial, pin: '' })
+  const [u, setU] = useState(initial)
+  const [newPin, setNewPin] = useState(false)
+  const [pin, setPin] = useState<string>()
   const isNew = !users.some((x) => x.id === u.id)
   const save = async () => {
-    // al editar, el PIN vacío conserva el actual (la API nunca lo devuelve, así que aquí no se conoce)
-    if (!(isNew ? /^\d{6}$/ : /^(\d{6})?$/).test(u.pin ?? '')) return toast('El PIN debe tener 6 dígitos', 'error')
     if (u.role !== 'admin' && users.filter((x) => x.role === 'admin' && x.active && x.id !== u.id).length === 0) return toast('Debe quedar al menos un admin activo', 'error')
-    try { await saveUser(u); onClose() } catch { /* la API ya avisó, ej. PIN repetido */ }
+    try {
+      const p = await saveUser(u, newPin)
+      if (p) return setPin(p)
+      if (isNew || newPin) toast('No llegó el PIN nuevo: edita a la persona y genera otro', 'error')
+      onClose()
+    } catch { /* la API ya avisó */ }
   }
+  // la API solo guarda la huella del PIN: esta es la única vez que se ve
+  if (pin) return (
+    <Modal title={`PIN de ${u.name}`} onClose={onClose}>
+      <div className="stack">
+        <p className="pin-shown" aria-label="PIN generado">{pin}</p>
+        <p className="muted">Entrégaselo a {u.name}. No se vuelve a mostrar: si lo olvida, genera uno nuevo.</p>
+        <button className="primary" onClick={onClose}>Listo</button>
+      </div>
+    </Modal>
+  )
   return (
     <Modal title={u.name || 'Nuevo empleado'} onClose={onClose}>
       <div className="stack">
         <label className="stack">Nombre<input value={u.name} onChange={(e) => setU({ ...u, name: e.target.value })} /></label>
         <label className="stack">Rol<select value={u.role} onChange={(e) => setU({ ...u, role: e.target.value as Role })}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="stack">{isNew ? 'PIN de 6 dígitos' : 'Nuevo PIN de 6 dígitos (vacío = no cambia)'}<input inputMode="numeric" maxLength={6} value={u.pin} onChange={(e) => setU({ ...u, pin: e.target.value.replace(/\D/g, '') })} /></label>
+        {isNew ? <p className="muted">El PIN de 6 dígitos lo genera el sistema al guardar.</p>
+          : <label className="row"><input type="checkbox" checked={newPin} onChange={(e) => setNewPin(e.target.checked)} /> Generar un PIN nuevo (el actual deja de servir)</label>}
         <label className="row"><input type="checkbox" checked={u.active} onChange={(e) => setU({ ...u, active: e.target.checked })} /> Activo</label>
         <button className="primary" disabled={!u.name.trim()} onClick={save}>Guardar</button>
       </div>

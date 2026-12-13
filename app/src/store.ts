@@ -383,12 +383,13 @@ export function remove(key: 'products' | 'tables' | 'subRecipes', id: string) {
   send('DELETE', `/${key}/${id}`)
 }
 /** El PIN viaja solo aquí y no se guarda en el navegador. Vacío al editar = conserva el actual. */
-export async function saveUser(u: User) {
-  // el PIN no se deja guardado en la cola del dispositivo
+/** Devuelve el PIN que generó la API (persona nueva o newPin), o null. Solo llega en esta respuesta. */
+export async function saveUser(u: User, newPin = false): Promise<string | null> {
+  // el PIN lo genera la API: sin red no habría a quién mostrárselo
   if (!ui.online) { toast('Sin conexión: el personal se edita cuando vuelva la red', 'error'); throw new Error('offline') }
-  await send('PUT', `/users/${u.id}`, { ...u, pin: u.pin || undefined })
-  const { pin: _, ...clean } = u
-  set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = clean; else d.users.push(clean) })
+  const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, newPin })
+  set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = u; else d.users.push(u) })
+  return r === QUEUED ? null : r?.pin ?? null
 }
 export function setRoom(room: State['room']) {
   set((d) => { d.room = room })

@@ -17,7 +17,7 @@ TEST_DATABASE_URL=postgresql+psycopg://postgres:test@localhost:55433/mc_test npm
 
 `npm run e2e` recorre la app en Chrome contra una API de pruebas. `e2e/api.sh` la levanta en el puerto 8001 sobre una base vacía, con los datos del demo y el admin `1111`. Necesita el Postgres de pruebas del README de la API y nunca toca la base del servidor.
 
-Para entrar, el primer admin tiene el PIN que se le dio al seed. El resto del personal se crea en Personal. Para cambiar de rol, toca Salir y entra con otro PIN.
+Para entrar, el primer admin usa el PIN que imprimió el seed. El resto del personal se crea en Personal: el sistema genera cada PIN, lo muestra una sola vez y nunca repite uno que ya tenga otra persona. Si alguien lo olvida, el admin le genera uno nuevo. Para cambiar de rol, toca Salir y entra con otro PIN.
 
 ## Secciones
 
@@ -31,7 +31,7 @@ Para entrar, el primer admin tiene el PIN que se le dio al seed. El resto del pe
 | Compras | Subir la factura del proveedor (XML) para sumar o crear insumos en el inventario |
 | Facturación | Tiquetes POS y facturas electrónicas emitidas, reimpresión y anulación |
 | Reportes | Ventas, ganancias, pérdidas (anulaciones, mermas, descuadres) y export CSV para Power BI |
-| Personal | Empleados, PIN y registro de entradas y salidas |
+| Personal | Empleados, PIN generados por el sistema y registro de entradas y salidas |
 | Permisos | El admin da y quita permisos a cada rol |
 | Convenios | Descuentos por acuerdo (de prueba) |
 | Ajustes | Datos de la empresa, impuesto, numeración, categorías, métodos de pago y respaldo. Solo el admin, sin excepción |

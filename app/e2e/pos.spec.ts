@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 
 const API = 'http://localhost:8001'
 let admin = ''
+// los PIN los genera la API al crear a cada persona
+const pins: Record<string, string> = {}
 
 async function api(method: string, path: string, body?: unknown) {
   const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin}` }, body: body && JSON.stringify(body) })
@@ -10,8 +12,8 @@ async function api(method: string, path: string, body?: unknown) {
 
 test.beforeAll(async () => {
   admin = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pin":"111111"}' })).json()).token
-  await api('PUT', '/users/mateo', { id: 'mateo', name: 'Mateo', role: 'mesero', pin: '555555' })
-  await api('PUT', '/users/andres', { id: 'andres', name: 'Andrés', role: 'barra', pin: '333333' })
+  pins.mateo = (await api('PUT', '/users/mateo', { id: 'mateo', name: 'Mateo', role: 'mesero', newPin: true })).pin
+  pins.andres = (await api('PUT', '/users/andres', { id: 'andres', name: 'Andrés', role: 'barra', newPin: true })).pin
   await api('POST', '/cash/open', { base: 100000 })
 })
 
@@ -34,7 +36,7 @@ test('un PIN equivocado no entra', async ({ page }) => {
 })
 
 test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => {
-  await enter(page, '555555')
+  await enter(page, pins.mateo)
   await expect(page.getByRole('button', { name: 'Caja' })).toHaveCount(0) // el mesero no ve la caja
   await openTable(page, 'M1')
   await product(page, 'Capuccino').click()
@@ -62,8 +64,8 @@ test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => 
 test('lo que bloquea barra le llega al mesero en otra tablet', async ({ browser }) => {
   const barra = await (await browser.newContext()).newPage()
   const mesero = await (await browser.newContext()).newPage()
-  await enter(barra, '333333')
-  await enter(mesero, '555555')
+  await enter(barra, pins.andres)
+  await enter(mesero, pins.mateo)
   await openTable(mesero, 'M2')
   await mesero.locator('.cats button', { hasText: 'Postres' }).click()
   await expect(product(mesero, 'Brownie')).toBeEnabled()
@@ -75,7 +77,7 @@ test('lo que bloquea barra le llega al mesero en otra tablet', async ({ browser 
 })
 
 test('anular lo enviado pide el PIN de un admin', async ({ page }) => {
-  await enter(page, '555555')
+  await enter(page, pins.mateo)
   await openTable(page, 'M3')
   await product(page, 'Espresso').click()
   await page.getByRole('button', { name: /^Enviar pedido/ }).click()
@@ -84,7 +86,7 @@ test('anular lo enviado pide el PIN de un admin', async ({ page }) => {
   await page.getByRole('button', { name: 'Anular', exact: true }).click()
   const prompt = page.getByRole('dialog', { name: 'Anular producto' })
   await prompt.getByLabel('Motivo').fill('error de digitación')
-  await prompt.locator('.keypad').getByRole('button', { name: '5', exact: true }).click({ clickCount: 6, delay: 50 })
+  for (const k of pins.mateo) await prompt.locator('.keypad').getByRole('button', { name: k, exact: true }).click()
   await expect(prompt.getByText('PIN sin permiso de anulación')).toBeVisible()
   for (const k of '111111') await prompt.locator('.keypad').getByRole('button', { name: k, exact: true }).click()
   await expect(prompt).toHaveCount(0)
@@ -97,8 +99,8 @@ test('anular lo enviado pide el PIN de un admin', async ({ page }) => {
 test('el último producto pedido desde dos tablets a la vez: solo una se lo lleva', async ({ browser }) => {
   await api('PUT', '/products/croissant/count', { count: 1 })
   const [a, b] = await Promise.all([1, 2].map(async () => (await browser.newContext()).newPage()))
-  await api('PUT', '/users/sofia', { id: 'sofia', name: 'Sofía', role: 'mesero', pin: '666666' })
-  await enter(a, '555555'); await enter(b, '666666')
+  pins.sofia = (await api('PUT', '/users/sofia', { id: 'sofia', name: 'Sofía', role: 'mesero', newPin: true })).pin
+  await enter(a, pins.mateo); await enter(b, pins.sofia)
   await openTable(a, 'M5'); await openTable(b, 'M6')
   for (const p of [a, b]) {
     await p.locator('.cats button', { hasText: 'Comidas' }).click()
@@ -119,7 +121,7 @@ test('el último producto pedido desde dos tablets a la vez: solo una se lo llev
 test('sin red se pide, se cobra y hasta se recarga la página; al volver la red todo llega a la API', async ({ browser }) => {
   const context = await browser.newContext()
   const page = await context.newPage()
-  await enter(page, '555555') // entra con red una vez: así el dispositivo reconoce su PIN sin conexión
+  await enter(page, pins.mateo) // entra con red una vez: así el dispositivo reconoce su PIN sin conexión
   await page.waitForFunction(() => navigator.serviceWorker.controller) // la app ya quedó guardada
 
   await context.setOffline(true)
@@ -142,7 +144,7 @@ test('sin red se pide, se cobra y hasta se recarga la página; al volver la red 
   await expect(page.getByText(/Sin conexión\..*cambio\(s\) guardados/)).toBeVisible()
   // y otra persona puede entrar sin red con su PIN (ya entró antes en este dispositivo)
   await page.getByRole('button', { name: 'Salir' }).click()
-  await page.keyboard.type('555555')
+  await page.keyboard.type(pins.mateo)
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
 
   await context.setOffline(false)
@@ -157,4 +159,18 @@ test('sin red se pide, se cobra y hasta se recarga la página; al volver la red 
     expect(Math.abs(+new Date(account.lines[0].sentAt) - before)).toBeLessThan(15000)
   }).toPass({ timeout: 15000 })
   await expect(page.getByText('no se pudieron guardar')).toHaveCount(0)
+})
+
+test('el admin crea a una persona y el sistema le genera el PIN', async ({ page }) => {
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Personal' }).click()
+  await page.getByRole('button', { name: '+ Nuevo' }).click()
+  await page.getByLabel('Nombre').fill('Laura')
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  const pin = (await page.getByLabel('PIN generado').textContent())!
+  expect(pin).toMatch(/^\d{6}$/)
+  await page.getByRole('button', { name: 'Listo' }).click()
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await page.keyboard.type(pin)
+  await expect(page.getByText('Laura')).toBeVisible()
 })

@@ -7,7 +7,6 @@ export interface User {
   id: string
   name: string
   role: Role
-  pin?: string // solo al crear o cambiar el PIN; la API guarda un hash y nunca lo devuelve
   active: boolean
 }
 

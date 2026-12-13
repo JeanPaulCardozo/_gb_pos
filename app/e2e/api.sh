@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API para las pruebas de interfaz: base de pruebas desde cero, datos del demo y admin con PIN 1111.
+# API para las pruebas de interfaz: base de pruebas desde cero, datos del demo y admin con PIN 111111.
 # Nunca la base del servidor: exige TEST_DATABASE_URL (ver README).
 set -euo pipefail
 : "${TEST_DATABASE_URL:?Define TEST_DATABASE_URL, la base de pruebas de la API}"
