@@ -14,7 +14,18 @@ test.beforeAll(async () => {
   admin = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pin":"111111"}' })).json()).token
   pins.mateo = (await api('PUT', '/users/mateo', { id: 'mateo', name: 'Mateo', role: 'mesero', newPin: true })).pin
   pins.andres = (await api('PUT', '/users/andres', { id: 'andres', name: 'Andrés', role: 'barra', newPin: true })).pin
-  await api('POST', '/cash/open', { base: 100000 })
+})
+// cada prueba trabaja con la caja abierta, salvo la que revisa qué pasa con la caja cerrada (409 si ya estaba abierta)
+test.beforeEach(async ({}, info) => { if (!info.title.includes('caja cerrada')) await api('POST', '/cash/open', { base: 100000 }) })
+
+test('con la caja cerrada no se abren cuentas: el salón avisa y lleva a abrirla', async ({ page }) => {
+  await enter(page, '111111')
+  await expect(page.getByText('La caja está cerrada.')).toBeVisible()
+  await openTable(page, 'M1')
+  await expect(page.getByRole('status').filter({ hasText: 'ábrela en Caja' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Salón' })).toBeVisible() // no entró a ninguna cuenta
+  await page.getByRole('button', { name: 'Abrir caja' }).click()
+  await expect(page.getByRole('heading', { name: 'Abrir caja', level: 1 })).toBeVisible()
 })
 
 async function enter(page: Page, pin: string) {

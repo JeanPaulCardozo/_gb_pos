@@ -459,7 +459,12 @@ function localOpen(d: State, id: string, tableId: string) {
   const n = d.accounts.filter((a) => a.tableId === tableId && a.status === 'open').length + 1
   d.accounts.push({ id, tableId, label: `Cuenta ${n}`, lines: [], status: 'open', openedAt: now(), openedBy: me() })
 }
-export function openAccount(tableId: string) {
+/** Abre una cuenta, o avisa y devuelve undefined si la caja está cerrada: toda venta tiene que caer en una caja. */
+export function openAccount(tableId: string): string | undefined {
+  if (!openCash()) {
+    toast(can(ui.user?.role, 'caja') ? 'La caja está cerrada: ábrela en Caja antes de abrir cuentas' : 'La caja está cerrada: pide que la abran antes de abrir cuentas', 'error')
+    return
+  }
   const id = uid()
   set((d) => localOpen(d, id, tableId))
   send('POST', '/accounts', { id, tableId })

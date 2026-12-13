@@ -50,7 +50,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
           <input aria-label="Nombre de la cuenta" value={a.label} onChange={(e) => renameAccount(a.id, e.target.value)} disabled={!isOpen} style={{ width: 160 }} />
           <span className={`pill ${isOpen ? 'gold' : a.status === 'paid' ? 'ok' : 'bad'}`}>{isOpen ? 'Abierta' : a.status === 'paid' ? 'Pagada' : 'Anulada'}</span>
         </div>
-        {isOpen && active.length > 0 && <button className="sm" onClick={() => go('cuenta', openAccount(a.tableId))}>+ Otra cuenta en esta mesa</button>}
+        {isOpen && active.length > 0 && <button className="sm" onClick={() => { const id = openAccount(a.tableId); if (id) go('cuenta', id) }}>+ Otra cuenta en esta mesa</button>}
       </div>
 
       <div className="timeline" aria-label="Seguimiento de la cuenta">

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Floor from './Floor.tsx'
 import { accountTotals, money, uid } from '../logic.ts'
-import { can, openAccount, remove, toast, upsert, useStore, useUi } from '../store.ts'
+import { can, openAccount, openCash, remove, toast, upsert, useStore, useUi } from '../store.ts'
 import type { Table } from '../types.ts'
 import { Modal } from '../ui.tsx'
 import type { Go } from '../App.tsx'
@@ -15,6 +15,7 @@ export default function Mesas({ go }: { go: Go }) {
   const open = s.accounts.filter((a) => a.status === 'open')
   const tableAccounts = (id: string) => open.filter((a) => a.tableId === id)
   const selected = s.tables.find((t) => t.id === sel)
+  const newAccount = (tableId: string) => { const id = openAccount(tableId); if (id) go('cuenta', id) }
 
   const addTable = () => {
     const n = s.tables.filter((t) => t.name.startsWith('M')).length + 1
@@ -26,7 +27,7 @@ export default function Mesas({ go }: { go: Go }) {
   const tap = (t: Table) => {
     if (editing) return setSel(t.id)
     const accs = tableAccounts(t.id)
-    if (accs.length === 0) return go('cuenta', openAccount(t.id))
+    if (accs.length === 0) return newAccount(t.id)
     if (accs.length === 1) return go('cuenta', accs[0].id)
     setSel(t.id)
   }
@@ -37,6 +38,12 @@ export default function Mesas({ go }: { go: Go }) {
 
   return (
     <div className="stack">
+      {!openCash() && !editing && (
+        <div className="alert row spread" role="status">
+          <span><strong>La caja está cerrada.</strong> {can(user?.role, 'caja') ? 'Ábrela para empezar a tomar pedidos.' : 'Pide que la abran para empezar a tomar pedidos.'}</span>
+          {can(user?.role, 'caja') && <button className="primary sm" onClick={() => go('caja')}>Abrir caja</button>}
+        </div>
+      )}
       <div className="row spread">
         <h1>Salón</h1>
         <div className="row">
@@ -85,7 +92,7 @@ export default function Mesas({ go }: { go: Go }) {
               )
             })}
             {!tableAccounts(selected.id).length && <p className="muted">Mesa libre.</p>}
-            <button className="primary" onClick={() => go('cuenta', openAccount(selected.id))}>+ Nueva cuenta</button>
+            <button className="primary" onClick={() => newAccount(selected.id)}>+ Nueva cuenta</button>
           </div>
         </Modal>
       )}
