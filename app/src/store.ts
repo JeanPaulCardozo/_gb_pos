@@ -405,7 +405,6 @@ export function remove(key: 'products' | 'tables' | 'subRecipes', id: string) {
   set((d) => { (d[key] as { id: string }[]) = (d[key] as { id: string }[]).filter((x) => x.id !== id) })
   send('DELETE', `/${key}/${id}`)
 }
-/** El PIN viaja solo aquí y no se guarda en el navegador. Vacío al editar = conserva el actual. */
 /** Devuelve el PIN que generó la API (persona nueva o newPin), o null. Solo llega en esta respuesta. */
 export async function saveUser(u: User, newPin = false): Promise<string | null> {
   // el PIN lo genera la API: sin red no habría a quién mostrárselo
@@ -420,6 +419,12 @@ export async function saveUser(u: User, newPin = false): Promise<string | null> 
     if (self && !pin) holdPull = false
     return pin
   } catch (e) { if (self) holdPull = false; throw e }
+}
+/** Solo quien no tiene historial: la API lo rechaza si ya vendió, marcó turno o movió caja (ahí se desactiva). */
+export async function deleteUser(id: string) {
+  if (!ui.online) { toast('Sin conexión: el personal se edita cuando vuelva la red', 'error'); throw new Error('offline') }
+  await send('DELETE', `/users/${id}`)
+  set((d) => { d.users = d.users.filter((x) => x.id !== id) })
 }
 /** Tras cambiar su propio PIN: la sesión y la huella de este dispositivo son del PIN viejo, así que se sale para
  *  entrar con el nuevo (y de paso se comprueba que quedó anotado). */

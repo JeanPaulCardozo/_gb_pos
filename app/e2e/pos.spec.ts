@@ -236,7 +236,26 @@ test('un admin se genera un PIN nuevo: lo ve, lo copia y a los 10 s la app sale 
   await page.keyboard.type(old)
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeHidden()
   await page.waitForTimeout(3_500) // el aviso del PIN equivocado se va y el teclado queda limpio
-  await page.keyboard.type(pin)
+  await page.getByRole('button', { name: 'Pegar PIN' }).click() // el que se copió arriba
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
   await context.close()
+})
+
+test('el admin elimina a quien no tiene historial; a quien ya vendió solo se le puede desactivar', async ({ page }) => {
+  await api('PUT', '/users/temporal', { id: 'temporal', name: 'Temporal', role: 'mesero', newPin: true })
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Personal' }).click()
+
+  const edit = (name: string) => page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: 'Editar' }).click()
+  await edit('Temporal')
+  await page.getByRole('button', { name: 'Eliminar' }).click()
+  await page.getByRole('dialog', { name: '¿Eliminar a Temporal?' }).getByRole('button', { name: 'Eliminar' }).click()
+  await expect(page.getByRole('status')).toHaveText('Temporal eliminado')
+  await expect(page.getByRole('row', { name: /Temporal/ })).toHaveCount(0)
+
+  await edit('Mateo') // ya pidió y cobró en las pruebas de arriba
+  await page.getByRole('button', { name: 'Eliminar' }).click()
+  await page.getByRole('dialog', { name: '¿Eliminar a Mateo?' }).getByRole('button', { name: 'Eliminar' }).click()
+  await expect(page.getByText('desactívalo en lugar de eliminarlo')).toBeVisible()
+  await expect(page.getByRole('row', { name: /Mateo/ })).toHaveCount(1)
 })

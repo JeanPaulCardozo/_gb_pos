@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ROLE_LABEL } from '../config.ts'
 import { uid } from '../logic.ts'
-import { endOwnSession, saveUser, toast, useStore, useUi } from '../store.ts'
+import { deleteUser, endOwnSession, saveUser, toast, useStore, useUi } from '../store.ts'
 import type { Role, User } from '../types.ts'
 import { Modal } from '../ui.tsx'
 
@@ -57,6 +57,7 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
   const { user: current } = useUi()
   const [u, setU] = useState(initial)
   const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [pin, setPin] = useState<string>()
   const isNew = !users.some((x) => x.id === u.id)
   // su propio PIN: la sesión es del viejo, así que la app sale sola para entrar con el nuevo
@@ -96,6 +97,17 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
       </div>
     </Modal>
   )
+  if (deleting) return (
+    <Modal title={`¿Eliminar a ${u.name}?`} onClose={() => setDeleting(false)}>
+      <div className="stack">
+        <p>Sale de la lista de personal y su PIN deja de servir. Solo se puede con alguien que aún no tiene ventas, turnos ni movimientos de caja; si ya los tiene, desmarca "Activo".</p>
+        <div className="row">
+          <button className="danger" onClick={async () => { try { await deleteUser(u.id); toast(`${u.name} eliminado`); onClose() } catch { setDeleting(false) } }}>Eliminar</button>
+          <button onClick={() => setDeleting(false)}>Cancelar</button>
+        </div>
+      </div>
+    </Modal>
+  )
   if (confirming) return (
     <Modal title="¿Generar un PIN nuevo?" onClose={() => setConfirming(false)}>
       <div className="stack">
@@ -116,6 +128,7 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
           : <button style={{ justifySelf: 'start' }} onClick={() => setConfirming(true)}>Generar PIN nuevo</button>}
         <label className="row"><input type="checkbox" checked={u.active} onChange={(e) => setU({ ...u, active: e.target.checked })} /> Activo</label>
         <button className="primary" disabled={!u.name.trim()} onClick={() => save()}>Guardar</button>
+        {!isNew && u.id !== current?.id && <button className="ghost danger" style={{ justifySelf: 'start' }} onClick={() => setDeleting(true)}>Eliminar</button>}
       </div>
     </Modal>
   )

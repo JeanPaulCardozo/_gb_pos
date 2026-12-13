@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Delete, Moon, Sun, X } from 'lucide-react'
+import { ClipboardPaste, Delete, Moon, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
-import { can, clearPrint, dismissFailed, getState, useUi, type Ticket } from './store.ts'
+import { can, clearPrint, dismissFailed, getState, toast, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
 
 /** sticky: no se cierra tocando afuera ni con Escape (ej. un PIN que solo se muestra una vez). */
@@ -32,6 +32,24 @@ export function Keypad({ value, onChange, max = 6, onDone }: { value: string; on
     onChange(v)
     if (v.length === max) onDone?.(v)
   }
+  // un PIN copiado (ej. el que se acaba de generar) entra entero; lo que no sea dígito se ignora
+  const fill = (text: string) => {
+    const v = text.replace(/\D/g, '').slice(0, max)
+    if (!v) return toast('Lo copiado no es un PIN', 'error')
+    onChange(v)
+    if (v.length === max) onDone?.(v)
+  }
+  const pasteButton = async () => {
+    try { fill(await navigator.clipboard.readText()) } catch { toast('El navegador no dejó leer lo copiado', 'error') }
+  }
+  useEffect(() => {
+    const p = (e: ClipboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.matches('input, textarea, select')) return
+      fill(e.clipboardData?.getData('text') ?? '')
+    }
+    addEventListener('paste', p)
+    return () => removeEventListener('paste', p)
+  })
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       // lo que se escribe en un campo (ej. el motivo de una anulación) no es parte del PIN
@@ -53,6 +71,7 @@ export function Keypad({ value, onChange, max = 6, onDone }: { value: string; on
         <button onClick={() => press('0')}>0</button>
         <button className="erase" onClick={() => press('⌫')} aria-label="Borrar" disabled={!value}><Delete size={28} strokeWidth={1.75} aria-hidden /></button>
       </div>
+      {!!navigator.clipboard?.readText && <button className="ghost sm" style={{ justifySelf: 'center' }} onClick={pasteButton}><ClipboardPaste size={16} aria-hidden /> Pegar PIN</button>}
     </div>
   )
 }
