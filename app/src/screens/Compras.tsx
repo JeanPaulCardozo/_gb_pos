@@ -50,11 +50,11 @@ export default function Compras() {
     } catch { toast('No se pudo leer el XML de la factura', 'error') }
   }
 
-  const save = () => {
-    registerPurchase(supplier, number, lines.map((l): PurchaseLineInput => l.itemId
+  const save = async () => {
+    const ok = await registerPurchase(supplier, number, lines.map((l): PurchaseLineInput => l.itemId
       ? { itemId: l.itemId, qty: l.qty, unitCost: l.unitCost }
       : { newItem: { name: l.name, unit: l.unit, minQty: 0 }, qty: l.qty, unitCost: l.unitCost }))
-    setSupplier(''); setNumber(''); setLines([])
+    if (ok) { setSupplier(''); setNumber(''); setLines([]) }
   }
 
   return (

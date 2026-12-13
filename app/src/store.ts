@@ -1,30 +1,48 @@
-// Estado del demo guardado en localStorage. Para conectar el backend, cada acción de este
-// archivo se reemplaza por su llamada a la API; las pantallas no cambian.
+// Estado del POS sincronizado con la API. Cada acción se aplica primero aquí, así la pantalla responde al
+// instante, y entra a una cola guardada en el dispositivo que se manda a la API en orden. La API valida permisos
+// y reglas, y lo que devuelve /sync manda: si rechaza algo, se avisa y se recarga todo del servidor.
+//
+// Sin conexión: la cola sigue guardando (también si se recarga la página o se apaga la tablet) y se manda sola
+// al volver la red, con la hora real de cada acción. Cada acción lleva un id, así un reintento nunca la duplica.
 import { useSyncExternalStore } from 'react'
-import type { Account, CashSession, Customer, Invoice, OrderLine, Payment, Product, Role, State, StockItem, User } from './types.ts'
-import { accountTotals, explode, fakeCufe, paid, uid } from './logic.ts'
-import { defaultRoom, makeSeed } from './seed.ts'
-import { ADMIN_ONLY, DEFAULT_PERMS, type Perm } from './config.ts'
+import type { Account, CashSession, Customer, Invoice, OrderLine, Payment, Product, Role, Settings, State, StockItem, User } from './types.ts'
+import { accountTotals, explode, paid, uid } from './logic.ts'
+import { ADMIN_ONLY, DEFAULT_PERMS, ROOM_SHAPES, type Perm } from './config.ts'
 
-const KEY = 'mc-pos-v1'
+const API = import.meta.env.VITE_API_URL ?? '/api'
+const KEY = 'mc-pos-session'
+const POLL_MS = 3000 // cada cuánto se traen los cambios de los demás dispositivos
+const RETRY_MS = 5000 // sin conexión, cada cuánto se reintenta mandar la cola
+const TIMEOUT_MS = 8000 // sin internet pero con wifi, una petición puede colgarse: pasado esto, cuenta como sin conexión
+const TYPING_MS = 500 // lo que se escribe tecla a tecla se manda cuando la persona para
 
-function load(): State {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (raw) {
-      const s: State = JSON.parse(raw)
-      // cuentas abiertas sin productos (se abrieron y se abandonaron) no deben ocupar la mesa
-      s.accounts = s.accounts.filter((a) => a.status !== 'open' || a.lines.length > 0)
-      s.room ??= defaultRoom() // datos guardados antes de que existiera la planta del local
-      return s
-    }
-  } catch { /* almacenamiento bloqueado: se usa la semilla */ }
-  return makeSeed()
-}
+const empty = (): State => ({
+  settings: {} as Settings, room: { width: 14, depth: 9, points: ROOM_SHAPES['Rectángulo'] },
+  users: [], attendance: [], tables: [], stock: [], subRecipes: [], products: [], accounts: [],
+  invoices: [], cashSessions: [], voids: [], movements: [], purchases: [], convenios: [],
+})
 
-let state = load()
-let ui: { user?: User; print: Ticket[]; toast?: { msg: string; kind: 'ok' | 'error' } } = { print: [] }
-try { const id = sessionStorage.getItem(KEY + '-user'); ui.user = state.users.find((u) => u.id === id) } catch { /* sin sesión */ }
+// ---------- lo que se guarda en el dispositivo ----------
+const STATE_KEY = 'mc-pos-state', OUTBOX_KEY = 'mc-pos-outbox', KNOWN_KEY = 'mc-pos-known', FAILED_KEY = 'mc-pos-failed'
+const load = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
+const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* lleno o bloqueado */ } }
+
+/** Una escritura pendiente. `offline`: pasó sin conexión, así que la API no la rechaza por conteo o agotado. */
+interface Op { id: string; userId: string; method: string; path: string; body?: unknown; at: string; offline: boolean }
+export interface Failed { at: string; what: string; message: string }
+
+let outbox: Op[] = load(OUTBOX_KEY, [])
+// Quienes entraron en este dispositivo: su token (para mandar lo que hicieron) y una huella del PIN (para entrar
+// sin conexión). Quien tenga la tablet en la mano ya podría leer el token, así que la huella no agrega riesgo.
+let known: Record<string, { user: User; token: string; check: string }> = load(KNOWN_KEY, {})
+
+let state: State = load(STATE_KEY, null) ?? empty()
+let ui: {
+  user?: User; token?: string; ready: boolean; online: boolean; pending: number; waitingFor?: string; failed: Failed[]
+  print: Ticket[]; toast?: { msg: string; kind: 'ok' | 'error' }
+} = { ready: !!state.settings.businessName, online: true, pending: outbox.length, failed: load(FAILED_KEY, []), print: [] }
+try { Object.assign(ui, JSON.parse(sessionStorage.getItem(KEY) ?? '{}')) } catch { /* sin sesión */ }
+if (ui.user && ui.token) known[ui.user.id] ??= { user: ui.user, token: ui.token, check: '' }
 
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
@@ -34,11 +52,32 @@ export const useStore = () => useSyncExternalStore(subscribe, () => state)
 export const useUi = () => useSyncExternalStore(subscribe, () => ui)
 export const getState = () => state
 
+// Se guarda lo del servicio en curso, no el historial (que puede no caber): al volver la red se recarga todo.
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+function persist() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    const day = new Date(); day.setHours(0, 0, 0, 0)
+    const today = day.toISOString()
+    const cash = state.cashSessions.find((c) => !c.closedAt)
+    save(STATE_KEY, {
+      ...state,
+      accounts: state.accounts.filter((a) => a.status === 'open' || (a.closedAt ?? '') >= today),
+      // los datos del cliente solo los reciben algunos roles: no se dejan en el dispositivo para el siguiente
+      invoices: state.invoices.filter((i) => i.cashSessionId === cash?.id || i.at >= today).map((i) => ({ ...i, customer: undefined })),
+      cashSessions: state.cashSessions.filter((c) => !c.closedAt || c.closedAt >= today),
+      attendance: state.attendance.filter((a) => !a.out),
+      voids: state.voids.filter((v) => v.at >= today),
+      movements: [], purchases: [],
+    } satisfies State)
+  }, 300)
+}
+
 function set(fn: (d: State) => void) {
   const d = structuredClone(state)
   fn(d)
   state = d
-  try { localStorage.setItem(KEY, JSON.stringify(state)) } catch { toast('No se pudo guardar en el navegador', 'error') }
+  persist()
   emit()
 }
 const setUi = (patch: Partial<typeof ui>) => { ui = { ...ui, ...patch }; emit() }
@@ -52,6 +91,183 @@ export function toast(msg: string, kind: 'ok' | 'error' = 'ok') {
   setTimeout(() => ui.toast?.msg === msg && setUi({ toast: undefined }), 3000)
 }
 
+// ---------- API ----------
+class NetError extends Error {}
+class AuthError extends Error {}
+
+async function http<T>(method: string, path: string, body?: unknown, token = ui.token, headers: Record<string, string> = {}): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(API + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+  } catch { throw new NetError('Sin conexión con el servidor') }
+  // nginx o Funnel arriba pero la API caída: para la cola es lo mismo que no tener red
+  if ([502, 503, 504].includes(res.status)) throw new NetError('El servidor no responde')
+  if (res.status === 401 && token) throw new AuthError('Sesión vencida, vuelve a entrar')
+  if (res.status === 204) return undefined as T
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message ?? `Error ${res.status}`)
+  return data as T
+}
+
+/** Lo que devuelve una escritura que quedó en la cola sin conexión: se guardará al volver la red. */
+export const QUEUED = Symbol('queued')
+const waiters = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>()
+let writes = 0
+const timers = new Map<string, { t: ReturnType<typeof setTimeout>; run: () => void }>()
+
+/** Pone una escritura en la cola. Resuelve con la respuesta de la API, o con QUEUED si no hay conexión. Falla si la API la rechaza. */
+function send<T = void>(method: string, path: string, body?: unknown): Promise<T | typeof QUEUED> {
+  flush() // lo que se estaba escribiendo va antes: ej. el comentario de una línea antes de enviar el pedido
+  const op: Op = { id: uid() + uid(), userId: me(), method, path, body, at: now(), offline: !ui.online }
+  outbox.push(op); save(OUTBOX_KEY, outbox); writes++
+  setUi({ pending: outbox.length })
+  const p = new Promise<T | typeof QUEUED>((ok, fail) => waiters.set(op.id, { ok: ok as (v: unknown) => void, fail }))
+  p.catch(() => {}) // quien no espera la respuesta no necesita el error: drain ya avisó
+  if (!ui.online) settle(op.id, QUEUED)
+  drain()
+  return p
+}
+function settle(id: string, value: unknown, error?: Error) {
+  const w = waiters.get(id)
+  waiters.delete(id)
+  if (error) w?.fail(error)
+  else w?.ok(value)
+}
+
+let draining = false
+let retry: ReturnType<typeof setTimeout> | undefined
+
+/** Manda la cola en orden, una por una. Sin red se detiene y reintenta; un rechazo de la API se avisa y se descarta. */
+async function drain() {
+  if (draining) return
+  draining = true
+  clearTimeout(retry)
+  let replayed = false
+  try {
+    while (outbox.length) {
+      const op = outbox[0]
+      const who = known[op.userId]
+      if (!who?.token && op.path !== '/auth/clock') return setUi({ waitingFor: who?.user.name ?? 'quien hizo los cambios' })
+      try {
+        const res = await http(op.method, op.path, op.body, who?.token, {
+          'Idempotency-Key': op.id,
+          ...(op.offline ? { 'X-Offline': '1', 'X-Created-At': op.at } : {}),
+        })
+        outbox.shift(); save(OUTBOX_KEY, outbox)
+        replayed ||= op.offline
+        settle(op.id, res)
+        if (!ui.online || ui.waitingFor) setUi({ online: true, waitingFor: undefined })
+      } catch (e) {
+        if (e instanceof NetError) {
+          // todo lo que está en la cola ya pasó en el local: al reintentar, la API no lo rechaza por conteo
+          outbox.forEach((x) => { x.offline = true }); save(OUTBOX_KEY, outbox)
+          for (const x of outbox) settle(x.id, QUEUED)
+          if (ui.online) setUi({ online: false })
+          retry = setTimeout(drain, RETRY_MS)
+          return
+        }
+        if (e instanceof AuthError) {
+          known[op.userId] = { ...who!, token: '' }; save(KNOWN_KEY, known)
+          return setUi({ waitingFor: who!.user.name })
+        }
+        outbox.shift(); save(OUTBOX_KEY, outbox)
+        settle(op.id, undefined, e as Error)
+        toast((e as Error).message, 'error')
+        if (op.offline) { setUi({ failed: [...ui.failed, { at: op.at, what: describe(op), message: (e as Error).message }] }); save(FAILED_KEY, ui.failed) }
+        rev = 0 // deshace lo que se mostró antes de tiempo
+      }
+    }
+  } finally {
+    draining = false
+    setUi({ pending: outbox.length })
+    if (replayed) rev = 0 // lo hecho sin conexión (ej. facturas provisionales) se reemplaza por lo que guardó la API
+    if (!outbox.length) pull()
+  }
+}
+addEventListener('online', () => drain())
+// lo que se estaba escribiendo no se pierde si la tablet se bloquea o se recarga la página
+addEventListener('pagehide', () => flush())
+
+const describe = (op: Op) => {
+  const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'],
+    [/^\/cash\/open/, 'Apertura de caja'], [/^\/cash\/close/, 'Cierre de caja'], [/^\/accounts$/, 'Cuenta nueva'],
+    [/adjust$/, 'Ajuste de inventario'], [/^\/purchases/, 'Compra'], [/^\/auth\/clock/, 'Marcación de turno']] as const
+  const name = known[op.userId]?.user.name ?? op.userId
+  return `${kind.find(([re]) => re.test(op.path))?.[1] ?? `${op.method} ${op.path}`} · ${name} · ${new Date(op.at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}`
+}
+export const dismissFailed = () => { setUi({ failed: [] }); save(FAILED_KEY, []) }
+
+/** Para lo que se escribe tecla a tecla: espera a que la persona pare y manda el valor que haya en ese momento. */
+function sendLater(key: string, req: () => [string, string, unknown] | undefined) {
+  clearTimeout(timers.get(key)?.t)
+  const run = () => { timers.delete(key); const r = req(); if (r) send(...r) }
+  timers.set(key, { t: setTimeout(run, TYPING_MS), run })
+}
+function flush() {
+  const pending = [...timers.values()]
+  timers.clear()
+  for (const p of pending) { clearTimeout(p.t); p.run() }
+}
+
+// ---------- sincronización ----------
+type Collection = Exclude<keyof State, 'settings' | 'room'>
+interface SyncResult { rev: number; full?: boolean; data?: Partial<State>; deleted?: Partial<Record<Collection, string[]>> }
+
+let rev = 0 // última revisión que se tiene; 0 = traer todo (también al abrir: lo guardado no trae el historial)
+let pulling = false
+
+async function pull() {
+  // con cambios en cola no se trae nada: lo de la API todavía no los tiene y los borraría de la pantalla
+  if (!ui.token || outbox.length || timers.size || pulling) return
+  pulling = true
+  const w = writes
+  let stale = false
+  try {
+    const r = await http<SyncResult>('GET', `/sync?since=${rev}`)
+    if (!ui.online) setUi({ online: true })
+    // si mientras tanto se escribió algo, esta respuesta ya es vieja: se pide otra
+    if (outbox.length || timers.size || w !== writes) stale = true
+    else apply(r)
+  } catch (e) {
+    if (e instanceof NetError) { if (ui.online) setUi({ online: false }) }
+    else if (e instanceof AuthError) logout()
+  } finally { pulling = false }
+  if (stale) pull()
+}
+setInterval(pull, POLL_MS)
+
+function apply(r: SyncResult) {
+  rev = r.rev
+  if (r.data) {
+    const d = r.full ? empty() : structuredClone(state)
+    for (const [k, value] of Object.entries(r.data)) {
+      if (k === 'settings' || k === 'room') { (d as unknown as Record<string, unknown>)[k] = value; continue }
+      const list = d[k as Collection] as { id: string }[]
+      for (const row of value as { id: string }[]) {
+        const i = list.findIndex((x) => x.id === row.id)
+        if (i >= 0) list[i] = row
+        else list.push(row)
+      }
+    }
+    for (const [k, ids] of Object.entries(r.deleted ?? {})) {
+      (d[k as Collection] as { id: string }[]) = (d[k as Collection] as { id: string }[]).filter((x) => !ids!.includes(x.id))
+    }
+    state = d
+    persist()
+    // un cambio de rol o una desactivación aplica de inmediato también en pantalla
+    const self = d.users.find((u) => u.id === ui.user?.id)
+    if (self && !self.active) return logout()
+    if (self && self.role !== ui.user?.role) setUi({ user: self })
+  }
+  if (!ui.ready) setUi({ ready: true })
+  else emit()
+}
+
 // ---------- impresión ----------
 export interface Ticket {
   title: string
@@ -63,41 +279,93 @@ export const print = (t: Ticket) => setUi({ print: [...ui.print, t] })
 export const clearPrint = () => setUi({ print: [] })
 
 // ---------- permisos ----------
-export const rolesFor = (perm: Perm): Role[] => state.settings.perms?.[perm] ?? DEFAULT_PERMS[perm]
-/** El admin siempre puede todo; los demás según lo que el admin haya dado o quitado. */
+export const rolesFor = (perm: Perm): Role[] => (state.settings.perms?.[perm] as Role[] | undefined) ?? DEFAULT_PERMS[perm]
+/** El admin siempre puede todo; los demás según lo que el admin haya dado o quitado. La API lo vuelve a revisar. */
 export const can = (role: Role | undefined, perm: Perm) =>
   role === 'admin' || (!!role && !ADMIN_ONLY.includes(perm) && rolesFor(perm).includes(role))
 export function setPerm(perm: Perm, role: Role, on: boolean) {
   if (role === 'admin' || ADMIN_ONLY.includes(perm)) return
   const cur = rolesFor(perm)
   set((d) => { d.settings.perms = { ...d.settings.perms, [perm]: on ? [...new Set([...cur, role])] : cur.filter((r) => r !== role) } })
+  send('PUT', '/settings', { perms: state.settings.perms })
 }
-export const resetPerms = () => set((d) => { d.settings.perms = {} })
+export function resetPerms() {
+  set((d) => { d.settings.perms = {} })
+  send('PUT', '/settings', { perms: {} })
+}
 
 // ---------- sesión ----------
-export const findByPin = (pin: string) => state.users.find((u) => u.active && u.pin === pin)
+const saveSession = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ user: ui.user, token: ui.token })) } catch { /* */ } }
 
-export function login(pin: string) {
-  const u = findByPin(pin)
-  if (u) { setUi({ user: u }); try { sessionStorage.setItem(KEY + '-user', u.id) } catch { /* */ } }
-  return u
+/** Huella del PIN para reconocerlo sin conexión. Sin crypto.subtle (http sin TLS) no hay entrada sin conexión. */
+async function pinCheck(userId: string, pin: string) {
+  if (!crypto.subtle) return ''
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mc-pos:${userId}:${pin}`))
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
-export function logout() { setUi({ user: undefined }); try { sessionStorage.removeItem(KEY + '-user') } catch { /* */ } }
-
-/** Marca entrada o salida del turno. */
-export function clock(pin: string) {
-  const u = findByPin(pin)
-  if (!u) return undefined
-  const open = state.attendance.find((a) => a.userId === u.id && !a.out)
-  set((d) => {
-    if (open) d.attendance.find((a) => a.id === open.id)!.out = now()
-    else d.attendance.push({ id: uid(), userId: u.id, in: now() })
-  })
-  return { user: u, action: open ? 'salida' : 'entrada' }
+/** Quién de los que ya entraron en este dispositivo tiene ese PIN. */
+async function knownByPin(pin: string) {
+  for (const k of Object.values(known)) if (k.check && k.check === (await pinCheck(k.user.id, pin))) return k
 }
 
-// ---------- CRUD genérico (productos, mesas, usuarios, convenios, insumos, subrecetas) ----------
-type Coll = 'products' | 'tables' | 'users' | 'convenios' | 'stock' | 'subRecipes'
+function start(user: User, token: string) {
+  setUi({ user, token, ready: !!state.settings.businessName })
+  saveSession()
+  rev = 0
+  drain() // si había cambios esperando a esta persona, salen ahora
+  pull()
+}
+
+export async function login(pin: string) {
+  try {
+    const r = await http<{ token: string; user: User }>('POST', '/auth/login', { pin }, undefined)
+    known[r.user.id] = { user: r.user, token: r.token, check: await pinCheck(r.user.id, pin) }; save(KNOWN_KEY, known)
+    start(r.user, r.token)
+    return r.user
+  } catch (e) {
+    if (!(e instanceof NetError)) return void toast((e as Error).message, 'error')
+    const k = await knownByPin(pin)
+    if (!k) return void toast('Sin conexión: ese PIN aún no ha entrado en este dispositivo', 'error')
+    setUi({ online: false })
+    start(k.user, k.token)
+    toast('Sin conexión: trabajas con lo guardado en este dispositivo')
+    return k.user
+  }
+}
+
+export function logout() {
+  flush()
+  // los datos se quedan en el dispositivo: el siguiente en entrar (con o sin conexión) los necesita.
+  // El token sí se borra si no tiene cambios por enviar: así quien use la tablet después no puede tomarlo.
+  const id = ui.user?.id
+  if (id && known[id] && !outbox.some((op) => op.userId === id)) { known[id].token = ''; save(KNOWN_KEY, known) }
+  state = { ...state, invoices: state.invoices.map((i) => ({ ...i, customer: undefined })) }
+  setUi({ user: undefined, token: undefined })
+  try { sessionStorage.removeItem(KEY) } catch { /* */ }
+}
+if (ui.token) { drain(); pull() }
+
+/** Marca entrada o salida del turno con el PIN, sin entrar. Sin conexión, solo para quien ya entró en este dispositivo. */
+export async function clock(pin: string) {
+  try { return await http<{ user: User; action: 'entrada' | 'salida' }>('POST', '/auth/clock', { pin }, undefined) }
+  catch (e) {
+    if (!(e instanceof NetError)) return void toast((e as Error).message, 'error')
+    const k = await knownByPin(pin)
+    if (!k) return void toast('Sin conexión: ese PIN aún no ha entrado en este dispositivo', 'error')
+    const open = state.attendance.find((a) => a.userId === k.user.id && !a.out)
+    const op: Op = { id: uid() + uid(), userId: k.user.id, method: 'POST', path: '/auth/clock', body: { pin }, at: now(), offline: true }
+    outbox.push(op); save(OUTBOX_KEY, outbox); setUi({ pending: outbox.length, online: false })
+    drain()
+    set((d) => {
+      if (open) d.attendance.find((a) => a.id === open.id)!.out = now()
+      else d.attendance.push({ id: uid(), userId: k.user.id, in: now() })
+    })
+    return { user: k.user, action: open ? 'salida' as const : 'entrada' as const }
+  }
+}
+
+// ---------- catálogo (productos, mesas, convenios, insumos, subrecetas) ----------
+type Coll = 'products' | 'tables' | 'convenios' | 'stock' | 'subRecipes'
 export function upsert<K extends Coll>(key: K, item: State[K][number]) {
   set((d) => {
     const list = d[key] as { id: string }[]
@@ -105,21 +373,52 @@ export function upsert<K extends Coll>(key: K, item: State[K][number]) {
     if (i >= 0) list[i] = item
     else list.push(item)
   })
+  sendLater(`${key}:${item.id}`, () => {
+    const cur = (state[key] as { id: string }[]).find((x) => x.id === item.id)
+    return cur ? ['PUT', `/${key}/${item.id}`, cur] : undefined
+  })
 }
-export function remove(key: Coll, id: string) {
+export function remove(key: 'products' | 'tables' | 'subRecipes', id: string) {
   set((d) => { (d[key] as { id: string }[]) = (d[key] as { id: string }[]).filter((x) => x.id !== id) })
+  send('DELETE', `/${key}/${id}`)
 }
-export const setRoom = (room: State['room']) => set((d) => { d.room = room })
-export const updateSettings =(patch: Partial<State['settings']>) => set((d) => { Object.assign(d.settings, patch) })
-export const toggleAvailable = (p: Product) => upsert('products', { ...p, available: !p.available })
+/** El PIN viaja solo aquí y no se guarda en el navegador. Vacío al editar = conserva el actual. */
+export async function saveUser(u: User) {
+  // el PIN no se deja guardado en la cola del dispositivo
+  if (!ui.online) { toast('Sin conexión: el personal se edita cuando vuelva la red', 'error'); throw new Error('offline') }
+  await send('PUT', `/users/${u.id}`, { ...u, pin: u.pin || undefined })
+  const { pin: _, ...clean } = u
+  set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = clean; else d.users.push(clean) })
+}
+export function setRoom(room: State['room']) {
+  set((d) => { d.room = room })
+  sendLater('room', () => ['PUT', '/room', state.room])
+}
+// Solo los campos que se tocaron: mandar todo pisaría el consecutivo que otra caja acaba de usar.
+const settingsTouched = new Set<keyof Settings>()
+export function updateSettings(patch: Partial<Settings>) {
+  set((d) => { Object.assign(d.settings, patch) })
+  Object.keys(patch).forEach((k) => settingsTouched.add(k as keyof Settings))
+  sendLater('settings', () => {
+    const body = Object.fromEntries([...settingsTouched].map((k) => [k, state.settings[k]]))
+    settingsTouched.clear()
+    return ['PUT', '/settings', body]
+  })
+}
+export function toggleAvailable(p: Product) {
+  set((d) => { d.products.find((x) => x.id === p.id)!.available = !p.available })
+  send('PUT', `/products/${p.id}/available`, { available: !p.available })
+}
 
 // ---------- cuentas y pedidos ----------
+function localOpen(d: State, id: string, tableId: string) {
+  const n = d.accounts.filter((a) => a.tableId === tableId && a.status === 'open').length + 1
+  d.accounts.push({ id, tableId, label: `Cuenta ${n}`, lines: [], status: 'open', openedAt: now(), openedBy: me() })
+}
 export function openAccount(tableId: string) {
   const id = uid()
-  set((d) => {
-    const n = d.accounts.filter((a) => a.tableId === tableId && a.status === 'open').length + 1
-    d.accounts.push({ id, tableId, label: `Cuenta ${n}`, lines: [], status: 'open', openedAt: now(), openedBy: me() })
-  })
+  set((d) => localOpen(d, id, tableId))
+  send('POST', '/accounts', { id, tableId })
   return id
 }
 
@@ -129,16 +428,22 @@ export function remaining(p: Product, s: State = state) {
   const reserved = s.accounts.filter((a) => a.status === 'open').flatMap((a) => a.lines).filter((l) => l.status === 'pending' && l.productId === p.id).reduce((x, l) => x + l.qty, 0)
   return p.count - reserved
 }
-export const setCount = (p: Product, count: number | null) => upsert('products', { ...p, count: count == null ? null : Math.max(0, Math.round(count)) })
+export function setCount(p: Product, count: number | null) {
+  const value = count == null ? null : Math.max(0, Math.round(count))
+  set((d) => { d.products.find((x) => x.id === p.id)!.count = value })
+  send('PUT', `/products/${p.id}/count`, { count: value })
+}
 
 export function addLine(accountId: string, p: Product, qty: number, comment: string) {
   if (remaining(p) < qty) return toast(`Solo quedan ${Math.max(0, remaining(p))} de ${p.name}`, 'error')
+  const id = uid()
   set((d) => {
     const a = acc(d, accountId)
     const same = a.lines.find((l) => l.status === 'pending' && l.productId === p.id && l.comment === comment)
     if (same) same.qty += qty
-    else a.lines.push({ id: uid(), productId: p.id, name: p.name, price: p.price, qty, comment, status: 'pending', by: me() })
+    else a.lines.push({ id, productId: p.id, name: p.name, price: p.price, qty, comment, status: 'pending', by: me() })
   })
+  send('POST', `/accounts/${accountId}/lines`, { id, productId: p.id, qty, comment })
 }
 
 export function updatePending(accountId: string, lineId: string, patch: Partial<Pick<OrderLine, 'qty' | 'comment'>>) {
@@ -151,10 +456,15 @@ export function updatePending(accountId: string, lineId: string, patch: Partial<
     Object.assign(l, patch)
     if (l.qty <= 0) a.lines = a.lines.filter((x) => x.id !== lineId)
   })
+  sendLater(`line:${lineId}`, () => {
+    const l = state.accounts.find((a) => a.id === accountId)?.lines.find((x) => x.id === lineId)
+    return ['PATCH', `/accounts/${accountId}/lines/${lineId}`, l ? { qty: l.qty, comment: l.comment } : { qty: 0 }]
+  })
 }
 
-/** Envía los pendientes: descuenta inventario por receta e imprime la comanda por estación. */
+/** Envía los pendientes: la API descuenta inventario por receta; aquí se imprime la comanda por estación. */
 export function sendOrder(accountId: string) {
+  flush() // cantidades y comentarios que se acaban de escribir salen en la comanda
   const a = state.accounts.find((x) => x.id === accountId)!
   const pending = a.lines.filter((l) => l.status === 'pending')
   if (!pending.length) return
@@ -168,10 +478,10 @@ export function sendOrder(accountId: string) {
       for (const [itemId, q] of Object.entries(explode(p.recipe, d.subRecipes, l.qty))) {
         const it = d.stock.find((s) => s.id === itemId)
         if (it) it.qty -= q
-        d.movements.push({ id: uid(), at: now(), itemId, delta: -q, reason: 'venta', note: `${table} · ${l.name}`, by: me() })
       }
     }
   })
+  send('POST', `/accounts/${accountId}/send`)
   const station = (id: string) => state.products.find((p) => p.id === id)?.station ?? 'cocina'
   const by = ui.user ? `${ui.user.name} (${ui.user.role})` : '?'
   for (const st of ['cocina', 'barra'] as const) {
@@ -187,24 +497,24 @@ export function sendOrder(accountId: string) {
   toast('Pedido enviado')
 }
 
-export function voidLine(accountId: string, lineId: string, reason: string, authorizer: User) {
-  set((d) => {
-    const a = acc(d, accountId)
-    const l = a.lines.find((x) => x.id === lineId)!
-    l.status = 'void'
-    d.voids.push({ id: uid(), at: now(), by: authorizer.id, requestedBy: me(), accountId, tableName: d.tables.find((t) => t.id === a.tableId)?.name ?? '?', detail: `${l.qty} × ${l.name}`, amount: l.qty * l.price, reason })
-  })
-  closeEmpty(accountId)
+// Las anulaciones esperan a la API: ella revisa el PIN de quien autoriza. Sin PIN = el usuario actual tiene el permiso.
+async function voidOp(path: string, reason: string, authPin: string | undefined, local: (d: State) => void) {
+  // sin conexión la API no puede revisar el PIN: debe ser de alguien con permiso que ya entró en este dispositivo
+  if (!ui.online && authPin) {
+    const k = await knownByPin(authPin)
+    if (!k || !can(k.user.role, 'anular')) throw new Error('Sin conexión: el PIN debe ser de un admin que ya haya entrado en este dispositivo')
+  }
+  await send('POST', path, { reason, authPin })
+  set(local)
 }
-
-export function voidAccount(accountId: string, reason: string, authorizer: User) {
-  set((d) => {
+export const voidLine = (accountId: string, lineId: string, reason: string, authPin?: string) =>
+  voidOp(`/accounts/${accountId}/lines/${lineId}/void`, reason, authPin, (d) => {
     const a = acc(d, accountId)
-    const total = accountTotals(a, d.convenios, d.settings.taxRate).total
-    Object.assign(a, { status: 'void', closedAt: now(), closedBy: authorizer.id } satisfies Partial<Account>)
-    d.voids.push({ id: uid(), at: now(), by: authorizer.id, requestedBy: me(), accountId, tableName: d.tables.find((t) => t.id === a.tableId)?.name ?? '?', detail: `Cuenta completa (${a.label})`, amount: total, reason })
+    a.lines.find((l) => l.id === lineId)!.status = 'void'
+    if (a.lines.every((l) => l.status === 'void')) Object.assign(a, { status: 'void', closedAt: now(), closedBy: me() })
   })
-}
+export const voidAccount = (accountId: string, reason: string, authPin?: string) =>
+  voidOp(`/accounts/${accountId}/void`, reason, authPin, (d) => { Object.assign(acc(d, accountId), { status: 'void', closedAt: now(), closedBy: me() }) })
 
 /** Cierra una cuenta sin nada que cobrar para liberar la mesa: si nunca tuvo productos se borra, si todo se anuló queda como anulada. */
 export function closeEmpty(accountId: string) {
@@ -214,46 +524,60 @@ export function closeEmpty(accountId: string) {
     if (!a.lines.length) d.accounts = d.accounts.filter((x) => x.id !== accountId)
     else Object.assign(acc(d, accountId), { status: 'void', closedAt: now(), closedBy: me() } satisfies Partial<Account>)
   })
+  send('POST', `/accounts/${accountId}/close-empty`)
 }
 
 /** Separa líneas a una cuenta nueva de la misma mesa (para pagar en dos cuentas). */
 export function moveLines(accountId: string, lineIds: string[]) {
-  const id = openAccount(state.accounts.find((a) => a.id === accountId)!.tableId)
+  const id = uid()
   set((d) => {
-    const from = acc(d, accountId), to = acc(d, id)
-    to.lines = from.lines.filter((l) => lineIds.includes(l.id))
+    const from = acc(d, accountId)
+    localOpen(d, id, from.tableId)
+    acc(d, id).lines = from.lines.filter((l) => lineIds.includes(l.id))
     from.lines = from.lines.filter((l) => !lineIds.includes(l.id))
   })
+  send('POST', `/accounts/${accountId}/move`, { newId: id, lineIds })
   return id
 }
 
-export const setConvenio = (accountId: string, convenioId?: string) => set((d) => { acc(d, accountId).convenioId = convenioId })
-export const renameAccount = (accountId: string, label: string) => set((d) => { acc(d, accountId).label = label })
+export function setConvenio(accountId: string, convenioId?: string) {
+  set((d) => { acc(d, accountId).convenioId = convenioId })
+  send('PATCH', `/accounts/${accountId}`, { convenioId: convenioId ?? null })
+}
+export function renameAccount(accountId: string, label: string) {
+  set((d) => { acc(d, accountId).label = label })
+  sendLater(`label:${accountId}`, () => ['PATCH', `/accounts/${accountId}`, { label: state.accounts.find((a) => a.id === accountId)?.label ?? label }])
+}
 
 export const openCash = () => state.cashSessions.find((c) => !c.closedAt)
 
-export function pay(accountId: string, payments: Payment[], customer?: Customer): Invoice | undefined {
-  const cash = openCash()
-  if (!cash) return toast('Primero abre la caja', 'error'), undefined
+/** Cobra: la API numera la factura y la devuelve; aquí se imprime. */
+export async function pay(accountId: string, payments: Payment[], customer?: Customer): Promise<Invoice | undefined> {
+  if (!openCash()) return toast('Primero abre la caja', 'error'), undefined
   const a = state.accounts.find((x) => x.id === accountId)!
+  if (paid(payments) !== accountTotals(a, state.convenios, state.settings.taxRate).total) return toast('Los pagos no suman el total', 'error'), undefined
+  try {
+    const res = await send<Invoice>('POST', `/accounts/${accountId}/pay`, { payments: payments.filter((p) => p.amount > 0), customer })
+    // Sin conexión: se cobra igual y se entrega un comprobante provisional; la API numera la factura al volver la red.
+    const inv = res !== QUEUED && res?.number ? res : provisional(a, payments, customer)
+    set((d) => {
+      d.invoices.push(inv)
+      Object.assign(acc(d, accountId), { status: 'paid', invoiceId: inv.id, closedAt: inv.at, closedBy: me() } satisfies Partial<Account>)
+    })
+    print(invoiceTicket(inv))
+    return inv
+  } catch { return undefined }
+}
+
+function provisional(a: Account, payments: Payment[], customer?: Customer): Invoice {
   const t = accountTotals(a, state.convenios, state.settings.taxRate)
-  if (paid(payments) !== t.total) return toast('Los pagos no suman el total', 'error'), undefined
-  const number = `${state.settings.invoicePrefix}-${state.settings.nextInvoice}`
-  const at = now()
-  const inv: Invoice = {
-    id: uid(), number, kind: customer ? 'FE' : 'POS', at, accountId, cashSessionId: cash.id, cashierId: me(), customer,
-    tableName: state.tables.find((x) => x.id === a.tableId)?.name ?? '?',
+  return {
+    id: `tmp-${uid()}`, number: 'PROVISIONAL', kind: customer ? 'FE' : 'POS', at: now(), accountId: a.id,
+    tableName: state.tables.find((x) => x.id === a.tableId)?.name ?? '?', cashSessionId: openCash()?.id ?? '', cashierId: me(), customer,
     lines: a.lines.filter((l) => l.status !== 'void').map(({ productId, name, qty, price }) => ({ productId, name, qty, price })),
-    gross: t.gross, discount: t.discount, total: t.total, tax: t.tax,
-    payments: payments.filter((p) => p.amount > 0), cufe: fakeCufe(number, t.total, at), emailStatus: customer ? 'simulado' : 'n/a',
+    gross: t.gross, discount: t.discount, total: t.total, tax: t.tax, payments: payments.filter((p) => p.amount > 0),
+    cufe: '', emailStatus: customer ? 'simulado' : 'n/a',
   }
-  set((d) => {
-    d.invoices.push(inv)
-    d.settings.nextInvoice++
-    Object.assign(acc(d, accountId), { status: 'paid', invoiceId: inv.id, closedAt: at, closedBy: me() } satisfies Partial<Account>)
-  })
-  print(invoiceTicket(inv))
-  return inv
 }
 
 /** Precuenta: lo consumido hasta ahora, sin valor fiscal. */
@@ -280,7 +604,9 @@ export function invoiceTicket(inv: Invoice): Ticket {
   const s = state.settings
   return {
     title: s.businessName,
-    subtitle: `NIT ${s.nit}\n${s.address}\n${inv.kind === 'FE' ? 'Factura electrónica de venta' : 'Documento equivalente POS electrónico'} ${inv.number}`,
+    subtitle: inv.number === 'PROVISIONAL'
+      ? `NIT ${s.nit}\n${s.address}\nCOMPROBANTE PROVISIONAL (sin conexión)`
+      : `NIT ${s.nit}\n${s.address}\n${inv.kind === 'FE' ? 'Factura electrónica de venta' : 'Documento equivalente POS electrónico'} ${inv.number}`,
     lines: [
       ...inv.lines.map((l) => ({ left: `${l.qty} × ${l.name}`, right: fmt(l.qty * l.price) })),
       ...(inv.discount ? [{ left: 'Descuento convenio', right: '-' + fmt(inv.discount) }] : []),
@@ -291,58 +617,41 @@ export function invoiceTicket(inv: Invoice): Ticket {
     footer: [
       ...(inv.customer ? [`Cliente: ${inv.customer.name}`, `${inv.customer.docType} ${inv.customer.doc}`, `Enviada a ${inv.customer.email} (simulado)`] : ['Consumidor final']),
       `Mesa ${inv.tableName} · ${new Date(inv.at).toLocaleString('es-CO')}`,
-      `CUFE/CUDE (simulado): ${inv.cufe}`,
+      inv.cufe ? `CUFE/CUDE (simulado): ${inv.cufe}` : 'La factura se emite al volver la conexión; se puede reimprimir en Facturación',
     ],
   }
 }
 const fmt = (n: number) => '$' + n.toLocaleString('es-CO')
 
-// shortcut: anulación local; en producción el backend emite la nota crédito electrónica ante la DIAN.
-export function voidInvoice(id: string, reason: string, authorizer: User) {
-  set((d) => {
-    const inv = d.invoices.find((i) => i.id === id)!
-    inv.voided = true
-    d.voids.push({ id: uid(), at: now(), by: authorizer.id, requestedBy: me(), accountId: inv.accountId, tableName: inv.tableName, detail: `Factura ${inv.number} (nota crédito)`, amount: inv.total, reason })
-  })
-}
+export const voidInvoice = (id: string, reason: string, authPin?: string) =>
+  voidOp(`/invoices/${id}/void`, reason, authPin, (d) => { const inv = d.invoices.find((i) => i.id === id); if (inv) inv.voided = true })
 
 // ---------- caja ----------
-export function openCashSession(base: number) {
-  if (openCash()) return
-  set((d) => { d.cashSessions.push({ id: uid(), openedAt: now(), openedBy: me(), base }) })
+export async function openCashSession(base: number) {
+  try { await send('POST', '/cash/open', { base }) } catch { return false }
+  set((d) => { d.cashSessions.push({ id: uid(), openedAt: now(), openedBy: me(), base }) }) // el id real llega con /sync
   toast('Caja abierta')
+  return true
 }
-export function closeCashSession(countedCash: number, note: string) {
+export async function closeCashSession(countedCash: number, note: string) {
+  try { await send('POST', '/cash/close', { countedCash, note }) } catch { return false }
   set((d) => { Object.assign(d.cashSessions.find((c) => !c.closedAt)!, { closedAt: now(), closedBy: me(), countedCash, note } satisfies Partial<CashSession>) })
+  return true
 }
 
 // ---------- inventario ----------
 export function adjustStock(itemId: string, delta: number, note = 'Ajuste manual') {
-  set((d) => {
-    d.stock.find((s) => s.id === itemId)!.qty += delta
-    d.movements.push({ id: uid(), at: now(), itemId, delta, reason: 'ajuste', note, by: me() })
-  })
+  set((d) => { d.stock.find((s) => s.id === itemId)!.qty += delta })
+  send('POST', `/stock/${itemId}/adjust`, { delta, note })
 }
 
 export interface PurchaseLineInput { itemId?: string; newItem?: Omit<StockItem, 'id' | 'qty' | 'cost'>; qty: number; unitCost: number }
 
-/** Factura de compra: suma cantidades, recalcula costo promedio y crea insumos nuevos. */
-export function registerPurchase(supplier: string, number: string, lines: PurchaseLineInput[]) {
-  set((d) => {
-    const out = lines.map((l) => {
-      let it = d.stock.find((s) => s.id === l.itemId)
-      if (!it) { it = { id: uid(), qty: 0, cost: l.unitCost, ...l.newItem! }; d.stock.push(it) }
-      const totalQty = Math.max(it.qty, 0) + l.qty
-      it.cost = totalQty ? (Math.max(it.qty, 0) * it.cost + l.qty * l.unitCost) / totalQty : l.unitCost
-      it.qty += l.qty
-      d.movements.push({ id: uid(), at: now(), itemId: it.id, delta: l.qty, reason: 'compra', note: `${supplier} #${number}`, by: me() })
-      return { itemId: it.id, qty: l.qty, unitCost: l.unitCost }
-    })
-    d.purchases.push({ id: uid(), at: now(), supplier, number, lines: out, total: out.reduce((s, l) => s + l.qty * l.unitCost, 0), by: me() })
-  })
-  toast('Factura de compra registrada, inventario actualizado')
+/** Factura de compra: la API suma cantidades, recalcula el costo promedio y crea los insumos nuevos. */
+export async function registerPurchase(supplier: string, number: string, lines: PurchaseLineInput[]) {
+  try {
+    const res = await send('POST', '/purchases', { supplier, number, lines })
+    toast(res === QUEUED ? 'Sin conexión: la compra se registra al volver la red' : 'Factura de compra registrada, inventario actualizado')
+    return true
+  } catch { return false }
 }
-
-// ---------- datos ----------
-export function resetDemo() { state = makeSeed(); set(() => {}); logout() }
-export function importData(json: string) { const s = JSON.parse(json) as State; if (!s.settings || !s.products) throw new Error('Archivo inválido'); s.room ??= defaultRoom(); set((d) => Object.assign(d, s)) }

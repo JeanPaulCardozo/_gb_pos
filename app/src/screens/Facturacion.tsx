@@ -44,7 +44,7 @@ export default function Facturacion() {
           </tbody>
         </table>
       </div>
-      {voiding && <AuthPrompt title="Anular factura (nota crédito)" onClose={() => setVoiding(undefined)} onOk={(auth, reason) => { voidInvoice(voiding, reason, auth); toast('Factura anulada') }} />}
+      {voiding && <AuthPrompt title="Anular factura (nota crédito)" onClose={() => setVoiding(undefined)} onOk={async (reason, pin) => { await voidInvoice(voiding, reason, pin); toast('Factura anulada') }} />}
     </div>
   )
 }

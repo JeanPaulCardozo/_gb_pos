@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ROLE_LABEL } from '../config.ts'
 import { uid } from '../logic.ts'
-import { toast, upsert, useStore } from '../store.ts'
+import { saveUser, toast, useStore } from '../store.ts'
 import type { Role, User } from '../types.ts'
 import { Modal } from '../ui.tsx'
 
@@ -54,19 +54,20 @@ export default function Personal() {
 
 function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) {
   const { users } = useStore()
-  const [u, setU] = useState(initial)
-  const save = () => {
-    if (!/^\d{4}$/.test(u.pin)) return toast('El PIN debe tener 4 dígitos', 'error')
-    if (users.some((x) => x.pin === u.pin && x.id !== u.id)) return toast('Ese PIN ya lo usa otra persona', 'error')
+  const [u, setU] = useState({ ...initial, pin: '' })
+  const isNew = !users.some((x) => x.id === u.id)
+  const save = async () => {
+    // al editar, el PIN vacío conserva el actual (la API nunca lo devuelve, así que aquí no se conoce)
+    if (!(isNew ? /^\d{6}$/ : /^(\d{6})?$/).test(u.pin ?? '')) return toast('El PIN debe tener 6 dígitos', 'error')
     if (u.role !== 'admin' && users.filter((x) => x.role === 'admin' && x.active && x.id !== u.id).length === 0) return toast('Debe quedar al menos un admin activo', 'error')
-    upsert('users', u); onClose()
+    try { await saveUser(u); onClose() } catch { /* la API ya avisó, ej. PIN repetido */ }
   }
   return (
     <Modal title={u.name || 'Nuevo empleado'} onClose={onClose}>
       <div className="stack">
         <label className="stack">Nombre<input value={u.name} onChange={(e) => setU({ ...u, name: e.target.value })} /></label>
         <label className="stack">Rol<select value={u.role} onChange={(e) => setU({ ...u, role: e.target.value as Role })}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="stack">PIN de 4 dígitos<input inputMode="numeric" maxLength={4} value={u.pin} onChange={(e) => setU({ ...u, pin: e.target.value.replace(/\D/g, '') })} /></label>
+        <label className="stack">{isNew ? 'PIN de 6 dígitos' : 'Nuevo PIN de 6 dígitos (vacío = no cambia)'}<input inputMode="numeric" maxLength={6} value={u.pin} onChange={(e) => setU({ ...u, pin: e.target.value.replace(/\D/g, '') })} /></label>
         <label className="row"><input type="checkbox" checked={u.active} onChange={(e) => setU({ ...u, active: e.target.checked })} /> Activo</label>
         <button className="primary" disabled={!u.name.trim()} onClick={save}>Guardar</button>
       </div>

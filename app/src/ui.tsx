@@ -2,8 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Delete, Moon, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
-import { can, clearPrint, findByPin, getState, useUi, type Ticket } from './store.ts'
-import type { User } from './types.ts'
+import { can, clearPrint, dismissFailed, getState, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -23,10 +22,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** Teclado numérico táctil para PIN o montos. */
-export function Keypad({ value, onChange, max = 4, onDone }: { value: string; onChange: (v: string) => void; max?: number; onDone?: (v: string) => void }) {
+export function Keypad({ value, onChange, max = 6, onDone }: { value: string; onChange: (v: string) => void; max?: number; onDone?: (v: string) => void }) {
   const press = (k: string) => {
     if (k === '⌫') return onChange(value.slice(0, -1))
-    if (k === 'OK') return onDone?.(value)
+    if (k === 'OK') return value.length >= 4 && onDone?.(value)
     if (value.length >= max) return
     const v = value + k
     onChange(v)
@@ -47,9 +46,9 @@ export function Keypad({ value, onChange, max = 4, onDone }: { value: string; on
     <div className="stack">
       <div className="dots" aria-label={`${value.length} dígitos`}>{Array.from({ length: max }, (_, i) => <span key={i} className={i < value.length ? 'on' : ''} />)}</div>
       <div className="keypad">
-        {/* sin botón OK: el PIN entra solo al marcar el último dígito (Enter sigue funcionando con teclado) */}
+        {/* un PIN de 6 entra solo al marcar el último dígito; los de 4 que ya existen, con OK (o Enter) */}
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button key={k} onClick={() => press(k)}>{k}</button>)}
-        <span />
+        <button onClick={() => press('OK')} disabled={value.length < 4 || value.length === max}>OK</button>
         <button onClick={() => press('0')}>0</button>
         <button className="erase" onClick={() => press('⌫')} aria-label="Borrar" disabled={!value}><Delete size={28} strokeWidth={1.75} aria-hidden /></button>
       </div>
@@ -57,18 +56,17 @@ export function Keypad({ value, onChange, max = 4, onDone }: { value: string; on
   )
 }
 
-/** Pide PIN de alguien con permiso de anulación y un motivo. Si el usuario actual ya puede, solo pide motivo. */
-export function AuthPrompt({ title, onClose, onOk }: { title: string; onClose: () => void; onOk: (authorizer: User, reason: string) => void }) {
+/** Pide PIN de alguien con permiso de anulación y un motivo. Si el usuario actual ya puede, solo pide motivo. La API revisa el PIN. */
+export function AuthPrompt({ title, onClose, onOk }: { title: string; onClose: () => void; onOk: (reason: string, authPin?: string) => Promise<unknown> }) {
   const { user } = useUi()
   const [reason, setReason] = useState('')
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
   const self = can(user?.role, 'anular')
-  const submit = (p = pin) => {
+  const submit = async (p = pin) => {
     if (!reason.trim()) return setErr('Escribe el motivo')
-    const auth = self ? user : findByPin(p)
-    if (!auth || !can(auth.role, 'anular')) { setPin(''); return setErr('PIN sin permiso de anulación') }
-    onOk(auth, reason.trim()); onClose()
+    try { await onOk(reason.trim(), self ? undefined : p); onClose() }
+    catch (e) { setPin(''); setErr((e as Error).message) }
   }
   return (
     <Modal title={title} onClose={onClose}>
@@ -117,6 +115,23 @@ export function PrintHost() {
         <div className="row"><button className="primary grow" onClick={() => window.print()}>Imprimir</button><button onClick={clearPrint}>Cerrar</button></div>
       </div>
     </Modal>
+  </>
+}
+
+/** Estado de la conexión y de la cola de cambios: el personal tiene que saber si lo que hace ya llegó al servidor. */
+export function SyncBanner() {
+  const { online, pending, waitingFor, failed, user, token } = useUi()
+  return <>
+    {!online && <div className="alert" role="status"><strong>Sin conexión.</strong> Sigue trabajando: {pending ? `${pending} cambio(s) guardados en este dispositivo` : 'lo que hagas se guarda en este dispositivo'} y se envían solos al volver la red. No borres los datos del navegador.</div>}
+    {online && user && !token && !waitingFor && <div className="alert" role="status"><strong>Volvió la conexión.</strong> Sal y vuelve a entrar con tu PIN para sincronizar.</div>}
+    {online && waitingFor && <div className="alert" role="status"><strong>{pending} cambio(s) sin enviar.</strong> {waitingFor} debe entrar con su PIN para enviarlos.</div>}
+    {failed.length > 0 && (
+      <div className="alert stack" role="alert">
+        <strong>{failed.length} cambio(s) hechos sin conexión no se pudieron guardar. Revísalos con el admin:</strong>
+        {failed.map((f, i) => <span key={i}>{f.what}: {f.message}</span>)}
+        <button className="sm" style={{ justifySelf: 'start' }} onClick={dismissFailed}>Entendido</button>
+      </div>
+    )}
   </>
 }
 

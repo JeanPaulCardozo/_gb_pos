@@ -1,0 +1,160 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const API = 'http://localhost:8001'
+let admin = ''
+
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin}` }, body: body && JSON.stringify(body) })
+  return res.status === 204 ? undefined : res.json()
+}
+
+test.beforeAll(async () => {
+  admin = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pin":"111111"}' })).json()).token
+  await api('PUT', '/users/mateo', { id: 'mateo', name: 'Mateo', role: 'mesero', pin: '555555' })
+  await api('PUT', '/users/andres', { id: 'andres', name: 'Andrés', role: 'barra', pin: '333333' })
+  await api('POST', '/cash/open', { base: 100000 })
+})
+
+async function enter(page: Page, pin: string) {
+  await page.goto('/')
+  await page.keyboard.type(pin) // el teclado de PIN escucha las teclas
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+}
+
+const openTable = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^Mesa ${name},`) }).click()
+// la vista de impresión tiene la X y el botón Cerrar
+const closePrint = (page: Page) => page.getByRole('dialog').getByText('Cerrar', { exact: true }).click()
+const product = (page: Page, name: string) => page.locator('button.prod', { hasText: name })
+
+test('un PIN equivocado no entra', async ({ page }) => {
+  await page.goto('/')
+  await page.keyboard.type('000000')
+  await expect(page.getByRole('status')).toHaveText('Contraseña incorrecta')
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toHaveCount(0)
+})
+
+test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => {
+  await enter(page, '555555')
+  await expect(page.getByRole('button', { name: 'Caja' })).toHaveCount(0) // el mesero no ve la caja
+  await openTable(page, 'M1')
+  await product(page, 'Capuccino').click()
+  await product(page, 'Capuccino').click()
+  await page.getByPlaceholder(/Comentario/).fill('leche de avena')
+  await page.getByRole('button', { name: /^Enviar pedido/ }).click()
+  await expect(page.getByText('COMANDA BARRA').first()).toBeVisible()
+  await expect(page.getByText('» leche de avena').first()).toBeVisible() // el comentario salió en la comanda
+  await closePrint(page)
+
+  await page.getByRole('button', { name: /Cobrar y cerrar cuenta/ }).click()
+  await page.getByRole('button', { name: '2 partes' }).click()
+  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await expect(page.getByRole('status')).toHaveText('Mesa M1: cuenta cerrada')
+  await closePrint(page) // factura impresa
+  await expect(page.getByRole('button', { name: /^Mesa M1, libre/ })).toBeVisible()
+
+  const { data } = await api('GET', '/sync')
+  const invoice = data.invoices.at(-1)
+  expect(invoice).toMatchObject({ total: 17000, payments: [{ amount: 8500 }, { amount: 8500 }] })
+  const line = data.accounts.find((a: { id: string }) => a.id === invoice.accountId).lines[0]
+  expect(line).toMatchObject({ name: 'Capuccino', qty: 2, comment: 'leche de avena', status: 'sent' })
+})
+
+test('lo que bloquea barra le llega al mesero en otra tablet', async ({ browser }) => {
+  const barra = await (await browser.newContext()).newPage()
+  const mesero = await (await browser.newContext()).newPage()
+  await enter(barra, '333333')
+  await enter(mesero, '555555')
+  await openTable(mesero, 'M2')
+  await mesero.locator('.cats button', { hasText: 'Postres' }).click()
+  await expect(product(mesero, 'Brownie')).toBeEnabled()
+
+  await barra.getByRole('button', { name: 'Menú y recetas' }).click()
+  await barra.getByRole('row', { name: /Brownie/ }).first().getByRole('button', { name: 'Disponible' }).click()
+  await expect(product(mesero, 'Brownie')).toBeDisabled({ timeout: 8000 }) // llega con la sincronización (cada 3 s)
+  await expect(product(mesero, 'Brownie')).toContainText('Agotado')
+})
+
+test('anular lo enviado pide el PIN de un admin', async ({ page }) => {
+  await enter(page, '555555')
+  await openTable(page, 'M3')
+  await product(page, 'Espresso').click()
+  await page.getByRole('button', { name: /^Enviar pedido/ }).click()
+  await closePrint(page)
+
+  await page.getByRole('button', { name: 'Anular', exact: true }).click()
+  const prompt = page.getByRole('dialog', { name: 'Anular producto' })
+  await prompt.getByLabel('Motivo').fill('error de digitación')
+  await prompt.locator('.keypad').getByRole('button', { name: '5', exact: true }).click({ clickCount: 6, delay: 50 })
+  await expect(prompt.getByText('PIN sin permiso de anulación')).toBeVisible()
+  for (const k of '111111') await prompt.locator('.keypad').getByRole('button', { name: k, exact: true }).click()
+  await expect(prompt).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Anulación registrada')
+
+  const { data } = await api('GET', '/sync')
+  expect(data.voids.at(-1)).toMatchObject({ by: 'admin', requestedBy: 'mateo', reason: 'error de digitación', amount: 5000 })
+})
+
+test('el último producto pedido desde dos tablets a la vez: solo una se lo lleva', async ({ browser }) => {
+  await api('PUT', '/products/croissant/count', { count: 1 })
+  const [a, b] = await Promise.all([1, 2].map(async () => (await browser.newContext()).newPage()))
+  await api('PUT', '/users/sofia', { id: 'sofia', name: 'Sofía', role: 'mesero', pin: '666666' })
+  await enter(a, '555555'); await enter(b, '666666')
+  await openTable(a, 'M5'); await openTable(b, 'M6')
+  for (const p of [a, b]) {
+    await p.locator('.cats button', { hasText: 'Comidas' }).click()
+    await expect(product(p, 'Croissant')).toContainText('Quedan 1')
+  }
+  await Promise.all([product(a, 'Croissant').click(), product(b, 'Croissant').click()])
+
+  // una de las dos recibe el aviso y la línea desaparece de su pantalla
+  await expect(async () => {
+    const lines = await Promise.all([a, b].map((p) => p.locator('.line').count()))
+    expect(lines.sort()).toEqual([0, 1])
+  }).toPass({ timeout: 8000 })
+  const { data } = await api('GET', '/sync')
+  const reserved = data.accounts.flatMap((x: { lines: { productId: string; qty: number }[] }) => x.lines).filter((l: { productId: string }) => l.productId === 'croissant')
+  expect(reserved).toHaveLength(1)
+})
+
+test('sin red se pide, se cobra y hasta se recarga la página; al volver la red todo llega a la API', async ({ browser }) => {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await enter(page, '555555') // entra con red una vez: así el dispositivo reconoce su PIN sin conexión
+  await page.waitForFunction(() => navigator.serviceWorker.controller) // la app ya quedó guardada
+
+  await context.setOffline(true)
+  const before = Date.now()
+  await openTable(page, 'M7')
+  await page.locator('.cats button', { hasText: 'Postres' }).click()
+  await product(page, 'Cheesecake').click()
+  await page.getByRole('button', { name: /^Enviar pedido/ }).click()
+  await expect(page.getByText('COMANDA COCINA').first()).toBeVisible() // la comanda sale igual
+  await closePrint(page)
+  await expect(page.getByText('Sin conexión.')).toBeVisible()
+
+  await page.getByRole('button', { name: /Cobrar y cerrar cuenta/ }).click()
+  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await expect(page.getByText('COMPROBANTE PROVISIONAL (sin conexión)').first()).toBeVisible()
+  await closePrint(page)
+
+  // la tablet se recarga sin red: la app abre desde el dispositivo, con la sesión y los cambios pendientes
+  await page.reload()
+  await expect(page.getByText(/Sin conexión\..*cambio\(s\) guardados/)).toBeVisible()
+  // y otra persona puede entrar sin red con su PIN (ya entró antes en este dispositivo)
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await page.keyboard.type('555555')
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+
+  await context.setOffline(false)
+  await expect(page.getByText('Sin conexión.')).toHaveCount(0, { timeout: 15000 })
+  await expect(async () => {
+    const { data } = await api('GET', '/sync')
+    const invoice = data.invoices.find((i: { tableName: string }) => i.tableName === 'M7')
+    expect(invoice).toMatchObject({ total: 14000, number: expect.stringMatching(/^MC-\d+$/) })
+    const account = data.accounts.find((x: { id: string }) => x.id === invoice.accountId)
+    expect(account.status).toBe('paid')
+    // la hora guardada es la de cuando se pidió, no la de cuando volvió la red
+    expect(Math.abs(+new Date(account.lines[0].sentAt) - before)).toBeLessThan(15000)
+  }).toPass({ timeout: 15000 })
+  await expect(page.getByText('no se pudieron guardar')).toHaveCount(0)
+})

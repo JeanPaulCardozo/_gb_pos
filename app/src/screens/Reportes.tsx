@@ -111,7 +111,8 @@ function ExportMenu({ s }: { s: State }) {
   const csv = (name: string, rows: Record<string, unknown>[]) => {
     if (!rows.length) return
     const cols = Object.keys(rows[0])
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    // un texto que empieza con = + - @ lo ejecuta Excel como fórmula: se antepone ' para que quede como texto
+    const esc = (v: unknown) => `"${(typeof v === 'string' ? v.replace(/^[=+\-@\t\r]/, "'$&") : String(v ?? '')).replace(/"/g, '""')}"`
     const body = [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }))

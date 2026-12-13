@@ -1,6 +1,6 @@
-# Maldita Conducta POS (demo frontend)
+# Maldita Conducta POS
 
-Caja registradora y gestión para Maldita Conducta, un café speakeasy de concepto industrial. El nombre es provisional. Este repositorio es solo el frontend: mientras no exista el backend, los datos viven en el navegador (localStorage), así que cada dispositivo ve los suyos.
+Caja registradora y gestión para Maldita Conducta, un café speakeasy de concepto industrial. El nombre es provisional. Este repositorio es el frontend. El backend es `backend_engineer/apis/maldita_conducta_api` (FastAPI + PostgreSQL), y su README explica cómo correr todo con Docker.
 
 Hecho con React 18, Vite y TypeScript. Los íconos son de [Lucide](https://lucide.dev/icons/).
 
@@ -9,32 +9,15 @@ Hecho con React 18, Vite y TypeScript. Los íconos son de [Lucide](https://lucid
 ```bash
 cd app
 npm install
-npm run dev      # http://localhost:5173 (también accesible desde tablet/celular en la misma red)
-npm test         # pruebas de las reglas de negocio
-npm run build
+npm run dev      # http://localhost:5173; /api va a la API local en el puerto 8001
+npm test         # reglas de negocio (Node 23.6 o superior)
+npm run build    # el dist que sirve nginx
+TEST_DATABASE_URL=postgresql+psycopg://postgres:test@localhost:55433/mc_test npm run e2e   # Playwright, ver abajo
 ```
 
-Las pruebas usan el soporte nativo de TypeScript de Node, así que necesitan Node 23.6 o superior.
+`npm run e2e` recorre la app en Chrome contra una API de pruebas. `e2e/api.sh` la levanta en el puerto 8001 sobre una base vacía, con los datos del demo y el admin `1111`. Necesita el Postgres de pruebas del README de la API y nunca toca la base del servidor.
 
-## Usuarios de prueba
-
-| PIN | Usuario | Rol |
-|---|---|---|
-| 1111 | Dueño | Admin / dueño |
-| 2222 | Valentina | Líder |
-| 3333 | Andrés | Barra |
-| 4444 | Camila | Cajero |
-| 5555 | Mateo | Mesero |
-| 6666 | Sofía | Mesero |
-
-Los PIN también aparecen en la pantalla de entrada, en "PINs del demo". Para cambiar de rol, toca Salir y entra con otro PIN.
-
-Un recorrido corto:
-
-1. Como cajero (4444), abre la caja con la base.
-2. Como mesero (5555), toca una mesa en el Salón, pide, envía el pedido, imprime la precuenta y cobra.
-3. Como barra (3333), pon un producto en conteo en Menú y recetas.
-4. Como admin (1111), revisa Permisos, Compras y Reportes.
+Para entrar, el primer admin tiene el PIN que se le dio al seed. El resto del personal se crea en Personal. Para cambiar de rol, toca Salir y entra con otro PIN.
 
 ## Secciones
 
@@ -59,11 +42,11 @@ Dentro de una cuenta se agregan productos con cantidad y comentario. Desde ahí 
 
 ```
 app/src/
-  types.ts     contrato de datos: las entidades que el backend debe exponer
+  types.ts     contrato de datos: las mismas entidades que expone la API
   logic.ts     reglas puras (recetas y subrecetas, totales, división de pagos, cuadre de caja)
-  store.ts     estado y acciones; hoy guarda en localStorage. También la regla de permisos (can)
-  config.ts    nombre de la app, permisos por defecto, permisos solo de admin, íconos de categoría
-  seed.ts      datos de prueba con 14 días de historial
+  store.ts     estado y acciones, sincronizados con la API. También la regla de permisos (can)
+  config.ts    nombre de la app, permisos por defecto (copiados en la API), íconos de categoría, plantillas del local
+  e2e/         pruebas de interfaz con Playwright
   styles.css   paleta y estilo (tokens en :root)
   ui.tsx       piezas compartidas: ventana modal, teclado de PIN, tickets, barras
   screens/     una pantalla por sección
@@ -73,20 +56,30 @@ docs/
   ejemplo-factura-proveedor.xml   para probar la sección Compras
 ```
 
-## Conectar el backend
+## Cómo habla con la API
 
-Las pantallas solo llaman funciones de `store.ts`, como `openAccount`, `addLine`, `sendOrder`, `pay`, `registerPurchase` o `closeCashSession`. Para pasar a la API se reemplaza el cuerpo de cada una por su llamada HTTP y la carga inicial por un GET, sin tocar las pantallas. `types.ts` sirve como esquema de las tablas, y `logic.ts` se puede portar tal cual para validar en el servidor.
+Las pantallas solo llaman funciones de `store.ts`. Cada acción se aplica primero en pantalla y luego se manda a la API en orden. Lo que se escribe tecla a tecla (nombres, comentarios, ajustes) se manda cuando la persona para de escribir. La API valida permisos y reglas. Si rechaza algo, sale el aviso y se recarga el estado del servidor.
 
-Los permisos se revisan en el navegador solo para mostrar u ocultar opciones. El backend tiene que volver a validarlos en cada petición, sobre todo las anulaciones y Ajustes.
+- Cada 3 s se piden los cambios de los demás dispositivos (`/sync?since=N`).
+- Cobrar, anular, abrir y cerrar caja, compras y personal esperan la respuesta de la API: la numeración y los PIN los valida ella.
+- `VITE_API_URL` cambia la dirección de la API. Sin ella, la app usa `/api` en el mismo dominio, como queda con nginx.
+- GitHub Pages: el workflow compila con la variable `API_URL` del repositorio (por ejemplo `https://<máquina>.ts.net:10000/api`). Ese origen debe estar en `CORS_ORIGINS` de la API.
 
-El demo deja marcadas con `shortcut:` en el código las cosas que el backend debe resolver:
+### Sin conexión
 
-- Los PIN están en texto plano. Hay que guardar un hash.
-- Las anulaciones de factura son locales. En producción se emite la nota crédito electrónica ante la DIAN.
-- El CUFE y el envío por correo son simulados.
-- La impresión usa el diálogo del navegador. La impresión directa va con ESC/POS por red.
-- El acceso es solo por PIN. Falta el QR.
-- El costo en los reportes usa las recetas actuales. Para tener costo histórico, cada venta debe guardar su costo.
+Si se cae la red (o la API), la app sigue funcionando en cada tablet y un aviso arriba dice cuántos cambios esperan:
+
+- Se pide, se envía la comanda (imprime igual), se cobra y se abre o cierra caja. El cobro entrega un comprobante provisional, y la factura con su número la emite la API al volver la red. Se reimprime en Facturación.
+- Lo pendiente queda guardado en el dispositivo (localStorage), aunque se recargue la página o se apague la tablet. La app abre sin red gracias al service worker (`public/sw.js`).
+- Sin red puede entrar quien ya haya entrado antes en ese dispositivo. Una anulación con PIN de otra persona solo se acepta si es un admin que ya entró en esa tablet. El personal no se edita sin red.
+- Al volver la red, la cola se manda sola, en orden y con la hora real de cada acción. Lo que la API rechace aparece en un aviso rojo para revisarlo con el admin.
+- Mientras no hay red, cada tablet solo ve lo suyo: el conteo de un producto no se puede garantizar entre tablets, y si se vende de más, el conteo queda en 0.
+
+### QR del menú
+
+Ajustes muestra el QR para imprimir y poner en las mesas. Abre `#menu`: el menú con precios para el cliente, sin entrar a la app. El QR no sirve para entrar.
+
+Lo que falta está en el README de la API, en Pendiente. La impresión directa es lo siguiente.
 
 ## Cambios rápidos
 

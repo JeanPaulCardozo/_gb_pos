@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { accountTotals, money } from '../logic.ts'
-import { ROOM_SHAPES } from '../seed.ts'
+import { ROOM_SHAPES } from '../config.ts'
 import { setRoom, toast, upsert, useStore } from '../store.ts'
 import type { Room, Table } from '../types.ts'
 

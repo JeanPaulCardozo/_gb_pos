@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { uid } from '../logic.ts'
-import { getState, importData, resetDemo, resetPerms, rolesFor, setPerm, toast, updateSettings, upsert, useStore } from '../store.ts'
+import { getState, resetPerms, rolesFor, setPerm, toast, updateSettings, upsert, useStore } from '../store.ts'
 import { ADMIN_ONLY, DEFAULT_PERMS, PERM_LABEL, ROLE_LABEL, type Perm } from '../config.ts'
 import { Lock } from 'lucide-react'
 import type { Role } from '../types.ts'
 import type { Settings } from '../types.ts'
+import { MenuQr } from './MenuPublico.tsx'
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[]
 
@@ -80,10 +81,6 @@ export function Ajustes() {
     a.download = `respaldo-pos-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
   }
-  const upload = async (f?: File) => {
-    if (!f) return
-    try { importData(await f.text()); toast('Datos restaurados') } catch { toast('Archivo inválido', 'error') }
-  }
 
   return (
     <div className="stack" style={{ maxWidth: 800 }}>
@@ -108,16 +105,16 @@ export function Ajustes() {
           <button onClick={() => saveList('paymentMethods')}>Guardar métodos</button>
         </div>
       </div>
+      <MenuQr />
       <div className="card stack">
         <h3>Impresión</h3>
         <label className="row"><input type="checkbox" checked={settings.autoPrint} onChange={(e) => updateSettings({ autoPrint: e.target.checked })} /> Abrir el diálogo de impresión automáticamente (comandas, facturas y cierres)</label>
       </div>
       <div className="card stack">
-        <h3>Datos del demo</h3>
+        <h3>Datos</h3>
+        <p className="muted">El respaldo completo es diario y lo hace el servidor (scripts/backup_db.sh de la API). Esto descarga lo que este dispositivo tiene cargado.</p>
         <div className="row">
-          <button onClick={download}>Descargar respaldo (JSON)</button>
-          <label className="row"><span>Restaurar respaldo</span><input type="file" accept=".json" onChange={(e) => upload(e.target.files?.[0])} /></label>
-          <button className="danger" onClick={() => confirm('Se borran todos los datos y se cargan los de prueba. ¿Seguir?') && resetDemo()}>Restablecer demo</button>
+          <button onClick={download}>Descargar copia (JSON)</button>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
-# Publica el demo en GitHub Pages con cada push a main.
+# Publica el frontend en GitHub Pages con cada push a main. Necesita la variable API_URL del repo.
 # Requisito único en el repo: Settings > Pages > Source = "GitHub Actions".
-name: Publicar demo
+name: Publicar frontend
 
 on:
   push:
@@ -32,6 +32,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # URL pública de la API (Settings > Secrets and variables > Actions > Variables), ej. https://<máquina>.ts.net:10000/api
+          VITE_API_URL: ${{ vars.API_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app/dist

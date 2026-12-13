@@ -146,7 +146,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
       )}
 
       {voiding && <AuthPrompt title={voiding === 'all' ? 'Anular cuenta' : 'Anular producto'} onClose={() => setVoiding(undefined)}
-        onOk={(auth, reason) => { if (voiding === 'all') { voidAccount(a.id, reason, auth); go('mesas') } else voidLine(a.id, voiding, reason, auth); toast('Anulación registrada') }} />}
+        onOk={async (reason, pin) => { if (voiding === 'all') { await voidAccount(a.id, reason, pin); go('mesas') } else await voidLine(a.id, voiding, reason, pin); toast('Anulación registrada') }} />}
       {splitting && <SplitModal accountId={a.id} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); go('cuenta', id) }} />}
       {paying && <PayModal accountId={a.id} total={t.total} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
     </div>
@@ -203,7 +203,7 @@ function PayModal({ accountId, total, onClose, onPaid }: { accountId: string; to
     </Modal>
   )
 
-  const submit = () => { if (pay(accountId, payments, fe ? cust : undefined)) onPaid() }
+  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined)) onPaid() }
 
   return (
     <Modal title={`Cobrar ${money(total)}`} onClose={onClose}>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { APP_NAME, ROLE_LABEL, type Perm } from './config.ts'
 import { can, logout, openCash, useStore, useUi } from './store.ts'
 import { Armchair, ChartLine, ChefHat, FileDown, FileText, Handshake, KeyRound, LogOut, Package, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
-import { PrintHost, ThemeToggle, Toast } from './ui.tsx'
+import { PrintHost, SyncBanner, ThemeToggle, Toast } from './ui.tsx'
 import type { User } from './types.ts'
 import Login from './screens/Login.tsx'
 import Mesas from './screens/Mesas.tsx'
@@ -36,7 +36,8 @@ const NAV: { id: string; label: string; icon: LucideIcon; perm: Perm }[] = [
 export type Go = (view: string, accountId?: string) => void
 
 export default function App() {
-  const { user } = useUi()
+  const { user, ready, online } = useUi()
+  if (user && !ready) return <div className="door"><p className="muted">{online ? 'Cargando…' : 'Sin conexión, y este dispositivo aún no tiene datos guardados. Se carga solo al volver la red.'}</p></div>
   // key: cada ingreso empieza en el Salón, sin heredar la pantalla del usuario anterior
   return user ? <Shell key={user.id} user={user} /> : <><Login /><Toast /></>
 }
@@ -72,6 +73,7 @@ function Shell({ user }: { user: User }) {
         </div>
       </nav>
       <main key={view + (nav.accountId ?? '')} className="page">
+        <SyncBanner />
         {view === 'mesas' && <Mesas go={go} />}
         {view === 'cuenta' && nav.accountId && <Cuenta accountId={nav.accountId} go={go} />}
         {view === 'cuentas' && <Cuentas go={go} />}

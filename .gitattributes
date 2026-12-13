@@ -1,0 +1,7 @@
+# El repositorio guarda todo con finales de línea LF, aunque el editor use CRLF en Windows.
+# Así un cambio que solo toca los finales de línea no aparece como modificación.
+* text=auto eol=lf
+*.heic binary
+*.jpeg binary
+*.jpg binary
+*.png binary

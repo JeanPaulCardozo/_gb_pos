@@ -1,5 +1,5 @@
 import { CakeSlice, Coffee, CupSoda, Martini, Sandwich, Sparkles, UtensilsCrossed, type LucideIcon } from 'lucide-react'
-import type { Role } from './types.ts'
+import type { Role, Room } from './types.ts'
 
 // El nombre de la app va a cambiar: se cambia solo aquí (y el <title> de index.html).
 export const APP_NAME = 'Maldita Conducta'
@@ -70,3 +70,10 @@ export const CATEGORY_ICON: Record<string, LucideIcon> = {
   'Bebidas calientes': Coffee, 'Bebidas frías': CupSoda, 'Cócteles': Martini, 'Comidas': Sandwich, 'Postres': CakeSlice, 'Promociones': Sparkles,
 }
 export const catIcon = (c: string) => CATEGORY_ICON[c] ?? UtensilsCrossed
+
+// Plantillas de contorno para la planta del local (% de ancho × fondo).
+export const ROOM_SHAPES: Record<string, Room['points']> = {
+  'Rectángulo': [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }],
+  'En L': [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 55 }, { x: 60, y: 55 }, { x: 60, y: 100 }, { x: 0, y: 100 }],
+  'En T': [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 72, y: 40 }, { x: 72, y: 100 }, { x: 28, y: 100 }, { x: 28, y: 40 }, { x: 0, y: 40 }],
+}

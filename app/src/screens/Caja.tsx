@@ -33,8 +33,8 @@ export default function Caja() {
   const baseMissing = c !== undefined && c < cash.base
   const openAccounts = s.accounts.filter((a) => a.status === 'open' && a.lines.length)
 
-  const close = () => {
-    closeCashSession(c!, note)
+  const close = async () => {
+    if (!(await closeCashSession(c!, note))) return
     print({
       title: 'CIERRE DE CAJA',
       subtitle: `${s.settings.businessName}\n${new Date().toLocaleString('es-CO')}`,
