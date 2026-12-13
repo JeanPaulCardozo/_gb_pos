@@ -6,8 +6,11 @@ import { useStore } from '../store.ts'
 import { CatIcon } from '../ui.tsx'
 
 const API = import.meta.env.VITE_API_URL ?? '/api'
+// La dirección pública del menú (Funnel). El POS se abre por otra que solo ven las tablets de Tailscale, así que el QR
+// no puede salir de location: se fija al compilar en app/.env.production.local (no va al repositorio).
+const PUBLIC_MENU = import.meta.env.VITE_MENU_URL as string | undefined
 /** Dirección que abre el QR de las mesas: esta misma app en #menu. */
-export const menuUrl = () => `${location.origin}${location.pathname}#menu`
+export const menuUrl = () => PUBLIC_MENU ?? `${location.origin}${location.pathname}#menu`
 
 interface Menu { businessName: string; categories: string[]; products: { id: string; name: string; category: string; price: number }[] }
 
@@ -55,7 +58,7 @@ export function MenuQr() {
       <p className="muted">Para las mesas: el cliente lo escanea y ve el menú con precios. No sirve para entrar a la app.</p>
       <div style={{ width: 200, background: '#fff', padding: 8 }} dangerouslySetInnerHTML={{ __html: qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }) }} />
       <a href={url} target="_blank" rel="noreferrer">{url}</a>
-      {location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+      {!PUBLIC_MENU && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
         ? <p className="neon">Estás entrando por {location.host}: los clientes no pueden abrir esa dirección. Descarga el QR entrando por la dirección pública.</p>
         : <button className="primary" style={{ justifySelf: 'start' }} onClick={download}>Descargar QR en PDF</button>}
     </div>
