@@ -24,6 +24,7 @@ export default function MenuPublico() {
   return (
     <main className="page stack" style={{ maxWidth: 640, margin: '0 auto' }}>
       <h1>{menu.businessName}</h1>
+      {menu.products.length === 0 && <p className="muted">El menú todavía no tiene productos disponibles. Pídelo a tu mesero.</p>}
       {menu.categories.map((c) => {
         const items = menu.products.filter((p) => p.category === c)
         return items.length > 0 && (
