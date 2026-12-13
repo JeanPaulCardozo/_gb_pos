@@ -416,10 +416,18 @@ export async function saveUser(u: User, newPin = false): Promise<string | null> 
     const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, newPin })
     set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = u; else d.users.push(u) })
     const pin = r === QUEUED ? null : r?.pin ?? null
-    // el PIN nuevo cierra las sesiones con el viejo, también esta: se vuelve a entrar con él sin que la persona lo note
-    if (self && pin) await login(pin)
+    // con su propio PIN nuevo la pausa sigue hasta endOwnSession: así la ventana con el PIN no se cierra sola
+    if (self && !pin) holdPull = false
     return pin
-  } finally { if (self) holdPull = false }
+  } catch (e) { if (self) holdPull = false; throw e }
+}
+/** Tras cambiar su propio PIN: la sesión y la huella de este dispositivo son del PIN viejo, así que se sale para
+ *  entrar con el nuevo (y de paso se comprueba que quedó anotado). */
+export function endOwnSession() {
+  const id = ui.user?.id
+  if (id) { delete known[id]; save(KNOWN_KEY, known) }
+  holdPull = false
+  logout()
 }
 export function setRoom(room: State['room']) {
   set((d) => { d.room = room })

@@ -208,7 +208,7 @@ test('quien perdió el acceso ya no entra sin red con su PIN viejo en la tablet'
   await context.close()
 })
 
-test('un admin se genera un PIN nuevo: sigue adentro, lo copia y entra con él', async ({ browser }) => {
+test('un admin se genera un PIN nuevo: lo ve, lo copia y a los 10 s la app sale para que entre con él', async ({ browser }) => {
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
   const old = (await api('PUT', '/users/ana', { id: 'ana', name: 'Ana', role: 'admin', newPin: true })).pin
@@ -223,15 +223,19 @@ test('un admin se genera un PIN nuevo: sigue adentro, lo copia y entra con él',
   const pin = (await shown.textContent())!
   expect(pin).toMatch(/^\d{6}$/)
   expect(pin).not.toBe(old)
-  await page.waitForTimeout(4_000) // una sincronización: el PIN viejo ya no sirve, pero la sesión sigue con el nuevo
+  await expect(page.getByRole('alert')).toContainText('la app se cerrará en')
+  await page.waitForTimeout(4_000) // una sincronización no la cierra antes de tiempo
+  await page.mouse.click(5, 5) // tocar afuera tampoco: el PIN se perdería
   await expect(shown).toBeVisible()
-  await page.mouse.click(5, 5) // tocar afuera no la cierra: el PIN se perdería
   await shown.click()
   await expect(page.getByText('PIN copiado')).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(pin)
 
-  await page.getByRole('button', { name: 'Listo' }).click()
-  await page.getByRole('button', { name: 'Salir' }).click()
+  // a los 10 s sale sola; el PIN viejo ya no entra y el nuevo sí
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeHidden({ timeout: 10_000 })
+  await page.keyboard.type(old)
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeHidden()
+  await page.waitForTimeout(3_500) // el aviso del PIN equivocado se va y el teclado queda limpio
   await page.keyboard.type(pin)
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
   await context.close()

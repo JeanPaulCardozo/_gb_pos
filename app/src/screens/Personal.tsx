@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ROLE_LABEL } from '../config.ts'
 import { uid } from '../logic.ts'
-import { saveUser, toast, useStore, useUi } from '../store.ts'
+import { endOwnSession, saveUser, toast, useStore, useUi } from '../store.ts'
 import type { Role, User } from '../types.ts'
 import { Modal } from '../ui.tsx'
 
@@ -59,6 +59,15 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
   const [confirming, setConfirming] = useState(false)
   const [pin, setPin] = useState<string>()
   const isNew = !users.some((x) => x.id === u.id)
+  // su propio PIN: la sesión es del viejo, así que la app sale sola para entrar con el nuevo
+  const ownPin = !!pin && u.id === current?.id
+  const [left, setLeft] = useState(10)
+  useEffect(() => {
+    if (!ownPin) return
+    if (left <= 0) return endOwnSession()
+    const t = setTimeout(() => setLeft(left - 1), 1000)
+    return () => clearTimeout(t)
+  }, [ownPin, left])
   const save = async (newPin = false) => {
     if (u.role !== 'admin' && users.filter((x) => x.role === 'admin' && x.active && x.id !== u.id).length === 0) return toast('Debe quedar al menos un admin activo', 'error')
     try {
@@ -76,15 +85,21 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
     <Modal title={`PIN de ${u.name}`} onClose={onClose} sticky>
       <div className="stack">
         <button className="pin-shown ghost" aria-label={`PIN generado ${pin}, toca para copiar`} onClick={copy}>{pin}</button>
-        <p className="muted">Toca el PIN para copiarlo. Entrégaselo a {u.name}: no se vuelve a mostrar y, si lo olvida, hay que generar uno nuevo.</p>
-        <button className="primary" onClick={onClose}>Listo, ya lo anoté</button>
+        {ownPin ? <>
+          <p className="muted">Toca el PIN para copiarlo. Es tu PIN nuevo: no se vuelve a mostrar.</p>
+          <p className="neon" role="alert">Por seguridad, la app se cerrará en {left} s. Entra de nuevo con tu PIN nuevo.</p>
+          <button className="primary" onClick={endOwnSession}>Salir ahora</button>
+        </> : <>
+          <p className="muted">Toca el PIN para copiarlo. Entrégaselo a {u.name}: no se vuelve a mostrar y, si lo olvida, hay que generar uno nuevo.</p>
+          <button className="primary" onClick={onClose}>Listo, ya lo anoté</button>
+        </>}
       </div>
     </Modal>
   )
   if (confirming) return (
     <Modal title="¿Generar un PIN nuevo?" onClose={() => setConfirming(false)}>
       <div className="stack">
-        <p>El PIN actual de {u.name} deja de servir de inmediato{u.id === current?.id ? ' (también para ti: desde ahora entras con el nuevo)' : ''}. El nuevo se muestra una sola vez.</p>
+        <p>El PIN actual de {u.name} deja de servir de inmediato{u.id === current?.id ? ' (también para ti: la app se cerrará para que entres con el nuevo)' : ''}. El nuevo se muestra una sola vez.</p>
         <div className="row">
           <button className="primary" onClick={() => save(true)}>Generar PIN nuevo</button>
           <button onClick={() => setConfirming(false)}>Cancelar</button>
