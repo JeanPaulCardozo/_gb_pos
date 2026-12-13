@@ -207,3 +207,32 @@ test('quien perdió el acceso ya no entra sin red con su PIN viejo en la tablet'
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
   await context.close()
 })
+
+test('un admin se genera un PIN nuevo: sigue adentro, lo copia y entra con él', async ({ browser }) => {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await context.newPage()
+  const old = (await api('PUT', '/users/ana', { id: 'ana', name: 'Ana', role: 'admin', newPin: true })).pin
+  await enter(page, old)
+  await page.getByRole('button', { name: 'Personal' }).click()
+  await page.getByRole('row', { name: /Ana/ }).getByRole('button', { name: 'Editar' }).click()
+  await page.getByRole('button', { name: 'Generar PIN nuevo' }).click()
+  await expect(page.getByRole('dialog', { name: '¿Generar un PIN nuevo?' })).toBeVisible() // pide confirmar
+  await page.getByRole('dialog').getByRole('button', { name: 'Generar PIN nuevo' }).click()
+
+  const shown = page.getByLabel(/PIN generado/)
+  const pin = (await shown.textContent())!
+  expect(pin).toMatch(/^\d{6}$/)
+  expect(pin).not.toBe(old)
+  await page.waitForTimeout(4_000) // una sincronización: el PIN viejo ya no sirve, pero la sesión sigue con el nuevo
+  await expect(shown).toBeVisible()
+  await page.mouse.click(5, 5) // tocar afuera no la cierra: el PIN se perdería
+  await shown.click()
+  await expect(page.getByText('PIN copiado')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(pin)
+
+  await page.getByRole('button', { name: 'Listo' }).click()
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await page.keyboard.type(pin)
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+  await context.close()
+})

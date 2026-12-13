@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ROLE_LABEL } from '../config.ts'
 import { uid } from '../logic.ts'
-import { saveUser, toast, useStore } from '../store.ts'
+import { saveUser, toast, useStore, useUi } from '../store.ts'
 import type { Role, User } from '../types.ts'
 import { Modal } from '../ui.tsx'
 
@@ -54,26 +54,41 @@ export default function Personal() {
 
 function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) {
   const { users } = useStore()
+  const { user: current } = useUi()
   const [u, setU] = useState(initial)
-  const [newPin, setNewPin] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [pin, setPin] = useState<string>()
   const isNew = !users.some((x) => x.id === u.id)
-  const save = async () => {
+  const save = async (newPin = false) => {
     if (u.role !== 'admin' && users.filter((x) => x.role === 'admin' && x.active && x.id !== u.id).length === 0) return toast('Debe quedar al menos un admin activo', 'error')
     try {
       const p = await saveUser(u, newPin)
       if (p) return setPin(p)
       if (isNew || newPin) toast('No llegó el PIN nuevo: edita a la persona y genera otro', 'error')
       onClose()
-    } catch { /* la API ya avisó */ }
+    } catch { /* la API ya avisó */ } finally { setConfirming(false) }
   }
-  // la API solo guarda la huella del PIN: esta es la única vez que se ve
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(pin!); toast('PIN copiado') } catch { toast('No se pudo copiar: anótalo', 'error') }
+  }
+  // la API solo guarda la huella del PIN: esta es la única vez que se ve, así que solo se cierra con "Listo"
   if (pin) return (
-    <Modal title={`PIN de ${u.name}`} onClose={onClose}>
+    <Modal title={`PIN de ${u.name}`} onClose={onClose} sticky>
       <div className="stack">
-        <p className="pin-shown" aria-label="PIN generado">{pin}</p>
-        <p className="muted">Entrégaselo a {u.name}. No se vuelve a mostrar: si lo olvida, genera uno nuevo.</p>
-        <button className="primary" onClick={onClose}>Listo</button>
+        <button className="pin-shown ghost" aria-label={`PIN generado ${pin}, toca para copiar`} onClick={copy}>{pin}</button>
+        <p className="muted">Toca el PIN para copiarlo. Entrégaselo a {u.name}: no se vuelve a mostrar y, si lo olvida, hay que generar uno nuevo.</p>
+        <button className="primary" onClick={onClose}>Listo, ya lo anoté</button>
+      </div>
+    </Modal>
+  )
+  if (confirming) return (
+    <Modal title="¿Generar un PIN nuevo?" onClose={() => setConfirming(false)}>
+      <div className="stack">
+        <p>El PIN actual de {u.name} deja de servir de inmediato{u.id === current?.id ? ' (también para ti: desde ahora entras con el nuevo)' : ''}. El nuevo se muestra una sola vez.</p>
+        <div className="row">
+          <button className="primary" onClick={() => save(true)}>Generar PIN nuevo</button>
+          <button onClick={() => setConfirming(false)}>Cancelar</button>
+        </div>
       </div>
     </Modal>
   )
@@ -83,9 +98,9 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
         <label className="stack">Nombre<input value={u.name} onChange={(e) => setU({ ...u, name: e.target.value })} /></label>
         <label className="stack">Rol<select value={u.role} onChange={(e) => setU({ ...u, role: e.target.value as Role })}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         {isNew ? <p className="muted">El PIN de 6 dígitos lo genera el sistema al guardar.</p>
-          : <label className="row"><input type="checkbox" checked={newPin} onChange={(e) => setNewPin(e.target.checked)} /> Generar un PIN nuevo (el actual deja de servir)</label>}
+          : <button style={{ justifySelf: 'start' }} onClick={() => setConfirming(true)}>Generar PIN nuevo</button>}
         <label className="row"><input type="checkbox" checked={u.active} onChange={(e) => setU({ ...u, active: e.target.checked })} /> Activo</label>
-        <button className="primary" disabled={!u.name.trim()} onClick={save}>Guardar</button>
+        <button className="primary" disabled={!u.name.trim()} onClick={() => save()}>Guardar</button>
       </div>
     </Modal>
   )

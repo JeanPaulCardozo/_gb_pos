@@ -236,9 +236,11 @@ interface SyncResult { rev: number; full?: boolean; data?: Partial<State>; delet
 let rev = 0 // última revisión que se tiene; 0 = traer todo (también al abrir: lo guardado no trae el historial)
 let pulling = false
 
+/** Mientras un admin cambia su propio PIN: una sincronización con el token viejo lo sacaría antes de ver el PIN nuevo. */
+let holdPull = false
 async function pull() {
   // con cambios en cola no se trae nada: lo de la API todavía no los tiene y los borraría de la pantalla
-  if (!ui.token || outbox.length || timers.size || pulling) return
+  if (!ui.token || outbox.length || timers.size || pulling || holdPull) return
   pulling = true
   const w = writes
   let stale = false
@@ -408,9 +410,16 @@ export function remove(key: 'products' | 'tables' | 'subRecipes', id: string) {
 export async function saveUser(u: User, newPin = false): Promise<string | null> {
   // el PIN lo genera la API: sin red no habría a quién mostrárselo
   if (!ui.online) { toast('Sin conexión: el personal se edita cuando vuelva la red', 'error'); throw new Error('offline') }
-  const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, newPin })
-  set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = u; else d.users.push(u) })
-  return r === QUEUED ? null : r?.pin ?? null
+  const self = newPin && u.id === ui.user?.id
+  holdPull ||= self
+  try {
+    const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, newPin })
+    set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = u; else d.users.push(u) })
+    const pin = r === QUEUED ? null : r?.pin ?? null
+    // el PIN nuevo cierra las sesiones con el viejo, también esta: se vuelve a entrar con él sin que la persona lo note
+    if (self && pin) await login(pin)
+    return pin
+  } finally { if (self) holdPull = false }
 }
 export function setRoom(room: State['room']) {
   set((d) => { d.room = room })

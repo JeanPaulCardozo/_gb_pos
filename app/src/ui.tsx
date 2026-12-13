@@ -5,14 +5,15 @@ import { catIcon } from './config.ts'
 import { can, clearPrint, dismissFailed, getState, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** sticky: no se cierra tocando afuera ni con Escape (ej. un PIN que solo se muestra una vez). */
+export function Modal({ title, onClose, children, sticky }: { title: string; onClose: () => void; children: ReactNode; sticky?: boolean }) {
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const k = (e: KeyboardEvent) => !sticky && e.key === 'Escape' && onClose()
     addEventListener('keydown', k)
     return () => removeEventListener('keydown', k)
-  }, [onClose])
+  }, [onClose, sticky])
   return (
-    <div className="backdrop" onClick={onClose}>
+    <div className="backdrop" onClick={sticky ? undefined : onClose}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="row spread"><h2>{title}</h2><button className="ghost sm" onClick={onClose} aria-label="Cerrar"><X size={18} /></button></div>
         {children}
