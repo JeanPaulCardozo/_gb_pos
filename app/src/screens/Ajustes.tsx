@@ -67,7 +67,7 @@ export function Ajustes() {
   const { settings } = useStore()
   const [lists, setLists] = useState({ categories: settings.categories.join('\n'), paymentMethods: settings.paymentMethods.join('\n') })
   const field = (k: keyof Settings, label: string, type = 'text') => (
-    <label className="stack">{label}<input type={type} value={String(settings[k])} onChange={(e) => updateSettings({ [k]: type === 'number' ? +e.target.value : e.target.value })} /></label>
+    <label className="stack">{label}<input type={type} value={String(settings[k] ?? '')} onChange={(e) => updateSettings({ [k]: type === 'number' ? +e.target.value : e.target.value })} /></label>
   )
   const saveList = (k: 'categories' | 'paymentMethods') => {
     const v = lists[k].split('\n').map((x) => x.trim()).filter(Boolean)
@@ -103,6 +103,8 @@ export function Ajustes() {
           <h3>Métodos de pago</h3>
           <textarea rows={7} value={lists.paymentMethods} onChange={(e) => setLists({ ...lists, paymentMethods: e.target.value })} aria-label="Un método por línea" />
           <button onClick={() => saveList('paymentMethods')}>Guardar métodos</button>
+          {field('nequi', 'Número Nequi (se muestra al cobrar por transferencia)')}
+          {field('breB', 'Llave Bre-B')}
         </div>
       </div>
       <MenuQr />

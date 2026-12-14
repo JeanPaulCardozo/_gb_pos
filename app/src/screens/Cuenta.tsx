@@ -213,6 +213,12 @@ function PayModal({ accountId, total, onClose, onPaid }: { accountId: string; to
             <div className="seg" role="group" aria-label={`Método del pago ${i + 1}`}>
               {methods.map((m) => <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>{m}</button>)}
             </div>
+            {/transfer/i.test(p.method) && (settings.nequi || settings.breB) && (
+              <div className="card row" style={{ gap: '1.5rem' }}>
+                {settings.nequi && <span>Nequi: <b>{settings.nequi}</b></span>}
+                {settings.breB && <span>Bre-B: <b>{settings.breB}</b></span>}
+              </div>
+            )}
             <div className="row">
               <input className="grow" type="number" inputMode="numeric" min={0} value={p.amount} onChange={(e) => setP(i, { amount: Math.round(+e.target.value) })} aria-label={`Monto del pago ${i + 1}`} />
               {payments.length > 1 && <button className="ghost" aria-label={`Quitar pago ${i + 1}`} onClick={() => setPayments(payments.filter((_, j) => j !== i))}><X size={18} /></button>}

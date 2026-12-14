@@ -188,6 +188,8 @@ export interface Settings {
   categories: string[]
   paymentMethods: string[]
   autoPrint: boolean
+  nequi: string // se muestran al cobrar por transferencia
+  breB: string
   perms?: Partial<Record<string, Role[]>> // permisos editados por el admin; lo que falte usa DEFAULT_PERMS
 }
 

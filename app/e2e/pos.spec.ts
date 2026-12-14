@@ -58,7 +58,13 @@ test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => 
   await expect(page.getByText('» leche de avena').first()).toBeVisible() // el comentario salió en la comanda
   await closePrint(page)
 
+  await api('PUT', '/settings', { nequi: '3001234567' })
   await page.getByRole('button', { name: /Cobrar y cerrar cuenta/ }).click()
+  const method1 = page.getByRole('group', { name: 'Método del pago 1' })
+  await expect(page.getByText('3001234567')).toHaveCount(0) // el número solo sale con transferencia
+  await method1.getByRole('button', { name: 'Transferencia' }).click()
+  await expect(page.getByText('3001234567')).toBeVisible()
+  await method1.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByRole('button', { name: '2 partes' }).click()
   await page.getByRole('button', { name: /Confirmar pago/ }).click()
   await expect(page.getByRole('status')).toHaveText('Mesa M1: cuenta cerrada')
