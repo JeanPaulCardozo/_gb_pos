@@ -322,3 +322,36 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
 }
 
 .pin-shown { width: 100%; cursor: copy; font-size: 2.4rem; font-weight: 700; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; margin: .5rem 0 }
+
+/* ---------- Menú público (QR de las mesas): siempre de noche, como el bar ---------- */
+.menu-pub { --card-bg: #171614; min-height: 100%; color: #f2f0eb; padding: 1.75rem 0 3rem;
+  background: radial-gradient(ellipse at 50% -10%, #ffb54738, transparent 55%), #0f0e0c; }
+.menu-pub header { text-align: center; padding: 0 1rem .5rem; }
+.menu-pub .sign { color: #ffb547; text-shadow: 0 0 6px #ffb54799, 0 0 24px #ffb54740; }
+.menu-sub { text-align: center; color: #a7a39b; margin: .5rem 1rem 0; font-size: .9rem; }
+.menu-chips { position: sticky; top: 0; z-index: 2; display: flex; gap: .5rem; overflow-x: auto; padding: .75rem 1rem;
+  margin-top: 1rem; background: #0f0e0ce6; backdrop-filter: blur(10px); scrollbar-width: none; }
+.menu-chips::-webkit-scrollbar { display: none; }
+.menu-chips button { flex: none; display: inline-flex; align-items: center; gap: .4rem; border-radius: 999px; min-height: 40px;
+  background: #262623; color: #f2f0eb; border: 1px solid #3a3934; padding: .45rem .95rem; white-space: nowrap; }
+.menu-sec { padding-top: 1.25rem; scroll-margin-top: 4rem; max-width: 1100px; margin: 0 auto; }
+.menu-sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 1rem .6rem; }
+.menu-sec h2 { margin: 0; display: flex; align-items: center; gap: .5rem; font-family: var(--font-brand); font-size: 1.7rem;
+  letter-spacing: .06em; text-transform: uppercase; color: #ffb547; }
+.carousel-nav { display: none; gap: .4rem; }
+.carousel-nav button { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  background: #262623; color: #f2f0eb; border: 1px solid #3a3934; }
+@media (hover: hover) and (pointer: fine) { .carousel-nav { display: flex; } }
+.carousel { display: flex; gap: .9rem; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 1rem;
+  padding: .25rem 1rem 1.25rem; scrollbar-width: none; overscroll-behavior-x: contain; }
+.carousel::-webkit-scrollbar { display: none; }
+.menu-card { flex: 0 0 min(62vw, 220px); scroll-snap-align: start; display: grid; gap: .35rem; align-content: start;
+  border-radius: 22px; padding: .9rem .95rem 1rem; border: 1px solid #ffffff12;
+  background: radial-gradient(circle at 50% 36%, color-mix(in srgb, var(--c) 50%, transparent) 0, transparent 62%), var(--card-bg);
+  box-shadow: 0 22px 40px -26px color-mix(in srgb, var(--c) 80%, black); }
+.menu-art { width: 100%; height: 150px; filter: drop-shadow(0 10px 14px #0009); }
+.menu-card h3 { margin: 0; font-size: 1rem; line-height: 1.25; font-weight: 650; color: #f2f0eb; }
+.menu-card .price { font-size: 1.3rem; font-weight: 800; color: #ffb547; font-variant-numeric: tabular-nums; }
+.steam { animation: steam 3.2s ease-in-out infinite; }
+@keyframes steam { 0% { opacity: 0; transform: translateY(6px) } 40% { opacity: .55 } 100% { opacity: 0; transform: translateY(-10px) } }
+@media (prefers-reduced-motion: reduce) { .steam { animation: none; } }

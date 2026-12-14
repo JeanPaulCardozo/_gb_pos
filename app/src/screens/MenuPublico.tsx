@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { APP_NAME } from '../config.ts'
+import { flavorColor, MenuArt } from './MenuArt.tsx'
 import qrcode from 'qrcode-generator'
 import { money } from '../logic.ts'
 import { qrPdf } from '../qrPdf.ts'
@@ -21,20 +24,50 @@ export default function MenuPublico() {
   useEffect(() => { fetch(`${API}/menu`).then((r) => r.json()).then(setMenu).catch(() => setError(true)) }, [])
   if (error) return <div className="door"><p>No se pudo cargar el menú. Pídelo a tu mesero.</p></div>
   if (!menu) return <div className="door"><p className="muted">Cargando menú…</p></div>
+  const cats = menu.categories.filter((c) => menu.products.some((p) => p.category === c))
   return (
-    <main className="page stack" style={{ maxWidth: 640, margin: '0 auto' }}>
-      <h1>{menu.businessName}</h1>
-      {menu.products.length === 0 && <p className="muted">El menú todavía no tiene productos disponibles. Pídelo a tu mesero.</p>}
-      {menu.categories.map((c) => {
-        const items = menu.products.filter((p) => p.category === c)
-        return items.length > 0 && (
-          <section key={c} className="card stack" aria-label={c}>
-            <h2 className="row"><CatIcon c={c} size={22} /> {c}</h2>
-            {items.map((p) => <div key={p.id} className="row spread"><span>{p.name}</span><b>{money(p.price)}</b></div>)}
-          </section>
-        )
-      })}
+    <main className="menu-pub">
+      <header>
+        <div className="sign">{APP_NAME.split(' ').map((w) => <div key={w}>{w.toUpperCase()}</div>)}</div>
+        <p className="menu-sub">Menú · desliza para ver cada producto</p>
+      </header>
+      {menu.products.length === 0 && <p className="menu-sub">El menú todavía no tiene productos disponibles. Pídelo a tu mesero.</p>}
+      {cats.length > 1 && (
+        <nav className="menu-chips" aria-label="Categorías">
+          {cats.map((c) => <button key={c} onClick={() => document.getElementById(slug(c))?.scrollIntoView({ behavior: 'smooth' })}><CatIcon c={c} size={16} /> {c}</button>)}
+        </nav>
+      )}
+      {cats.map((c) => <Carousel key={c} title={c} items={menu.products.filter((p) => p.category === c)} />)}
+      <p className="menu-sub" style={{ marginTop: '2rem' }}>{menu.businessName} · precios con impuesto incluido</p>
     </main>
+  )
+}
+
+const slug = (c: string) => `cat-${c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+
+/** Una categoría: tarjetas que se deslizan con el dedo; en computador, con las flechas. */
+function Carousel({ title, items }: { title: string; items: Menu['products'] }) {
+  const track = useRef<HTMLDivElement>(null)
+  const move = (dir: 1 | -1) => track.current?.scrollBy({ left: dir * track.current.clientWidth * 0.8, behavior: 'smooth' })
+  return (
+    <section id={slug(title)} className="menu-sec" aria-label={title}>
+      <div className="menu-sec-head">
+        <h2><CatIcon c={title} size={24} /> {title}</h2>
+        <div className="carousel-nav">
+          <button aria-label={`Anteriores de ${title}`} onClick={() => move(-1)}><ChevronLeft size={20} /></button>
+          <button aria-label={`Siguientes de ${title}`} onClick={() => move(1)}><ChevronRight size={20} /></button>
+        </div>
+      </div>
+      <div className="carousel" ref={track} role="list">
+        {items.map((p) => (
+          <article key={p.id} className="menu-card" role="listitem" style={{ '--c': flavorColor(p.name) } as React.CSSProperties}>
+            <MenuArt name={p.name} />
+            <h3>{p.name}</h3>
+            <span className="price">{money(p.price)}</span>
+          </article>
+        ))}
+      </div>
+    </section>
   )
 }
 

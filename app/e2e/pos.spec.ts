@@ -306,3 +306,14 @@ test('la sesión sigue al recargar; entrar abre el turno y Salir lo cierra', asy
   await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
   await expect.poll(async () => (await api('GET', '/sync')).data.attendance.filter((a: { userId: string; out?: string }) => a.userId === 'mateo' && !a.out).length).toBe(0)
 })
+
+test('menú del QR: carrusel por categoría con dibujo, nombre y precio, sin entrar', async ({ page }) => {
+  await page.goto('/#menu')
+  const calientes = page.getByRole('region', { name: 'Bebidas calientes' })
+  const espresso = calientes.getByRole('listitem').filter({ hasText: 'Espresso' })
+  await expect(espresso.getByRole('img', { name: 'Espresso' })).toBeVisible()
+  await expect(espresso).toContainText('$ 5.000')
+  await page.getByRole('navigation', { name: 'Categorías' }).getByRole('button', { name: 'Postres' }).click()
+  await expect(page.getByRole('region', { name: 'Postres' })).toBeInViewport()
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toHaveCount(0) // el cliente no ve el POS
+})
