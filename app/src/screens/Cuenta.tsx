@@ -215,10 +215,14 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <div className="seg" role="group" aria-label={`Método del pago ${i + 1}`}>
               {methods.map((m) => <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>{m}</button>)}
             </div>
-            {/transfer/i.test(p.method) && (settings.nequi || settings.breB) && (
-              <div className="card row" style={{ gap: '1.5rem' }}>
-                {settings.nequi && <span>Nequi: <b>{settings.nequi}</b></span>}
-                {settings.breB && <span>Bre-B: <b>{settings.breB}</b></span>}
+            {/transfer/i.test(p.method) && (
+              <div className="alert stack" role="note" style={{ gap: '.3rem' }}>
+                {settings.nequi || settings.breB ? <>
+                  <span>Pide al cliente transferir <b>{money(p.amount)}</b> a:</span>
+                  {settings.nequi && <span style={{ fontSize: '1.2rem' }}>Nequi: <b>{settings.nequi}</b></span>}
+                  {settings.breB && <span style={{ fontSize: '1.2rem' }}>Bre-B: <b>{settings.breB}</b></span>}
+                  <span className="muted" style={{ fontSize: '.85rem' }}>Confirma que el pago llegó antes de cerrar la cuenta.</span>
+                </> : <span>Aún no hay número de Nequi ni llave Bre-B: un admin los pone en Ajustes, debajo de los métodos de pago.</span>}
               </div>
             )}
             <div className="row">

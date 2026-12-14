@@ -64,6 +64,7 @@ test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => 
   await expect(page.getByText('3001234567')).toHaveCount(0) // el número solo sale con transferencia
   await method1.getByRole('button', { name: 'Transferencia' }).click()
   await expect(page.getByText('3001234567')).toBeVisible()
+  await expect(page.getByText(/Pide al cliente transferir/)).toBeVisible()
   await method1.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByRole('button', { name: '2 partes' }).click()
   await page.getByRole('button', { name: /Confirmar pago/ }).click()
