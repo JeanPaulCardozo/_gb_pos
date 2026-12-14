@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Zap } from 'lucide-react'
 import Floor from './Floor.tsx'
 import { accountTotals, money, uid } from '../logic.ts'
 import { can, openAccount, openCash, remove, toast, upsert, useStore, useUi } from '../store.ts'
@@ -16,6 +17,8 @@ export default function Mesas({ go }: { go: Go }) {
   const tableAccounts = (id: string) => open.filter((a) => a.tableId === id)
   const selected = s.tables.find((t) => t.id === sel)
   const newAccount = (tableId: string) => { const id = openAccount(tableId); if (id) go('cuenta', id) }
+  // Con mucha gente: una cuenta nueva en el mostrador, sin elegir mesa
+  const counter = s.tables.find((t) => t.name === 'Mostrador') ?? s.tables.find((t) => t.shape === 'bar')
 
   const addTable = () => {
     const n = s.tables.filter((t) => t.name.startsWith('M')).length + 1
@@ -46,6 +49,7 @@ export default function Mesas({ go }: { go: Go }) {
       )}
       <div className="row spread">
         <h1>Salón</h1>
+        {counter && !editing && <button className="primary" onClick={() => newAccount(counter.id)}><Zap size={18} aria-hidden /> Venta rápida</button>}
         <div className="row">
           <span className="pill ok">● Libre</span><span className="pill gold">● Ocupada</span><span className="pill warn">● Pedido sin enviar</span>
           {can(user?.role, 'mesas.editar') && <button className={editing ? 'primary' : ''} onClick={() => { setEditing(!editing); setSel(undefined) }}>{editing ? 'Listo' : 'Editar plano'}</button>}

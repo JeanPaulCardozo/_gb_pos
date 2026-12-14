@@ -512,7 +512,8 @@ export function updatePending(accountId: string, lineId: string, patch: Partial<
 }
 
 /** Envía los pendientes: la API descuenta inventario por receta; aquí se imprime la comanda por estación. */
-export function sendOrder(accountId: string) {
+/** printTickets=false: venta rápida, quien cobra es quien prepara y no necesita comanda. */
+export function sendOrder(accountId: string, printTickets = true) {
   flush() // cantidades y comentarios que se acaban de escribir salen en la comanda
   const a = state.accounts.find((x) => x.id === accountId)!
   const pending = a.lines.filter((l) => l.status === 'pending')
@@ -533,7 +534,7 @@ export function sendOrder(accountId: string) {
   send('POST', `/accounts/${accountId}/send`)
   const station = (id: string) => state.products.find((p) => p.id === id)?.station ?? 'cocina'
   const by = ui.user ? `${ui.user.name} (${ui.user.role})` : '?'
-  for (const st of ['cocina', 'barra'] as const) {
+  for (const st of printTickets ? (['cocina', 'barra'] as const) : []) {
     const ls = pending.filter((l) => station(l.productId) === st)
     if (!ls.length) continue
     print({
@@ -601,7 +602,7 @@ export function renameAccount(accountId: string, label: string) {
 export const openCash = () => state.cashSessions.find((c) => !c.closedAt)
 
 /** Cobra: la API numera la factura y la devuelve; aquí se imprime. */
-export async function pay(accountId: string, payments: Payment[], customer?: Customer): Promise<Invoice | undefined> {
+export async function pay(accountId: string, payments: Payment[], customer?: Customer, printTicket = true): Promise<Invoice | undefined> {
   if (!openCash()) return toast('Primero abre la caja', 'error'), undefined
   const a = state.accounts.find((x) => x.id === accountId)!
   if (paid(payments) !== accountTotals(a, state.convenios, state.settings.taxRate).total) return toast('Los pagos no suman el total', 'error'), undefined
@@ -613,7 +614,7 @@ export async function pay(accountId: string, payments: Payment[], customer?: Cus
       d.invoices.push(inv)
       Object.assign(acc(d, accountId), { status: 'paid', invoiceId: inv.id, closedAt: inv.at, closedBy: me() } satisfies Partial<Account>)
     })
-    print(invoiceTicket(inv))
+    if (printTicket) print(invoiceTicket(inv)) // en venta rápida se reimprime desde Facturación si el cliente la pide
     return inv
   } catch { return undefined }
 }

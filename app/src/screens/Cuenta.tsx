@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CreditCard, Printer, X } from 'lucide-react'
+import { CreditCard, Printer, X, Zap } from 'lucide-react'
 import { accountTotals, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
@@ -19,7 +19,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
   const [q, setQ] = useState('')
   const [voiding, setVoiding] = useState<string | 'all'>()
   const [splitting, setSplitting] = useState(false)
-  const [paying, setPaying] = useState(false)
+  const [paying, setPaying] = useState<false | 'normal' | 'quick'>(false)
   // una cuenta que se abrió y se dejó sin nada no debe dejar la mesa ocupada
   useEffect(() => () => closeEmpty(accountId), [accountId])
 
@@ -122,8 +122,9 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
 
           {isOpen && <>
             {t.pending > 0 && <button className="primary" onClick={() => sendOrder(a.id)}>Enviar pedido ({t.pending})</button>}
+            {t.pending > 0 && can(user?.role, 'cobrar') && <button className="primary" onClick={() => { sendOrder(a.id, false); setPaying('quick') }}><Zap size={18} /> Cobrar ya, sin comanda</button>}
             {can(user?.role, 'cobrar') && active.length > 0 && (
-              <button className={t.pending ? '' : 'primary'} disabled={!!t.pending} title={t.pending ? 'Envía los pendientes antes de cobrar' : ''} onClick={() => setPaying(true)}><CreditCard size={18} /> Cobrar y cerrar cuenta</button>
+              <button className={t.pending ? '' : 'primary'} disabled={!!t.pending} title={t.pending ? 'Envía los pendientes antes de cobrar' : ''} onClick={() => setPaying('normal')}><CreditCard size={18} /> Cobrar y cerrar cuenta</button>
             )}
             <div className="row">
               <button className="grow" disabled={!active.length} onClick={() => preBill(a.id)}><Printer size={18} /> Precuenta</button>
@@ -142,13 +143,14 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
         <div className="order-bar">
           <a href="#detalle" className="grow"><small>{active.reduce((x, l) => x + l.qty, 0)} productos · ver cuenta</small><b>{money(t.total)}</b></a>
           {t.pending > 0 && <button className="primary" onClick={() => sendOrder(a.id)}>Enviar ({t.pending})</button>}
+          {t.pending > 0 && can(user?.role, 'cobrar') && <button className="primary" aria-label="Cobrar ya, sin comanda" onClick={() => { sendOrder(a.id, false); setPaying('quick') }}><Zap size={18} aria-hidden /> Cobrar ya</button>}
         </div>
       )}
 
       {voiding && <AuthPrompt title={voiding === 'all' ? 'Anular cuenta' : 'Anular producto'} onClose={() => setVoiding(undefined)}
         onOk={async (reason, pin) => { if (voiding === 'all') { await voidAccount(a.id, reason, pin); go('mesas') } else await voidLine(a.id, voiding, reason, pin); toast('Anulación registrada') }} />}
       {splitting && <SplitModal accountId={a.id} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); go('cuenta', id) }} />}
-      {paying && <PayModal accountId={a.id} total={t.total} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
+      {paying && <PayModal accountId={a.id} total={t.total} quick={paying === 'quick'} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
     </div>
   )
 }
@@ -176,7 +178,7 @@ function SplitModal({ accountId, onClose, onDone }: { accountId: string; onClose
 /** Billetes con que suele pagar el cliente: los primeros redondeos por encima de lo que debe. */
 const bills = (due: number) => [...new Set([10000, 20000, 50000, 100000].map((b) => Math.ceil(due / b) * b))].filter((v) => v > due).slice(0, 3)
 
-function PayModal({ accountId, total, onClose, onPaid }: { accountId: string; total: number; onClose: () => void; onPaid: () => void }) {
+function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: string; total: number; quick: boolean; onClose: () => void; onPaid: () => void }) {
   const { settings } = useStore()
   const { user } = useUi()
   const methods = settings.paymentMethods
@@ -203,7 +205,7 @@ function PayModal({ accountId, total, onClose, onPaid }: { accountId: string; to
     </Modal>
   )
 
-  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined)) onPaid() }
+  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined, !quick)) onPaid() }
 
   return (
     <Modal title={`Cobrar ${money(total)}`} onClose={onClose}>

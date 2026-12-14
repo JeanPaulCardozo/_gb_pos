@@ -276,3 +276,15 @@ test('el admin elimina a quien no tiene historial; a quien ya vendió solo se le
   await expect(page.getByText('desactívalo en lugar de eliminarlo')).toBeVisible()
   await expect(page.getByRole('row', { name: /Mateo/ })).toHaveCount(1)
 })
+
+test('venta rápida: mostrador, cobrar ya, sin comandas ni factura impresa', async ({ page }) => {
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Venta rápida' }).click()
+  await product(page, 'Espresso').click()
+  await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
+  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
+  await expect(page.getByText(/COMANDA|Impresión/)).toHaveCount(0)
+  const { data } = await api('GET', '/sync')
+  expect(data.invoices.at(-1)).toMatchObject({ tableName: 'Mostrador', lines: [{ name: 'Espresso' }] })
+})
