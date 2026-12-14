@@ -705,3 +705,13 @@ export async function registerPurchase(supplier: string, number: string, lines: 
     return true
   } catch { return false }
 }
+
+/** Foto del comprobante de una transferencia. Va por la cola, después del cobro: también se guarda si se cobró sin red. */
+export function saveProof(accountId: string, image: string) { send('POST', `/accounts/${accountId}/proof`, { image }) }
+
+/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. */
+export async function proofUrl(accountId: string): Promise<string | undefined> {
+  const res = await fetch(`${API}/accounts/${accountId}/proof`, { headers: { Authorization: `Bearer ${ui.token}` } }).catch(() => undefined)
+  if (!res?.ok) return toast(res?.status === 404 ? 'Esta venta no tiene foto del comprobante' : 'No se pudo abrir la foto', 'error'), undefined
+  return URL.createObjectURL(await res.blob())
+}

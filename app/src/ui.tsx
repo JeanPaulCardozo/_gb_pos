@@ -202,3 +202,13 @@ export function ThemeToggle({ className = 'ghost' }: { className?: string }) {
 }
 
 export const Money =({ v }: { v: number }) => <>{money(v)}</>
+
+/** Foto de la cámara reducida a 1280 px en JPEG (~200 KB): cabe en la cola sin conexión. Devuelve el base64 sin prefijo. */
+export async function shrinkPhoto(file: File): Promise<string> {
+  const img = await createImageBitmap(file)
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.7).split(',')[1]
+}

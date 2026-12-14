@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { CreditCard, Printer, X, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Camera, CreditCard, Printer, X, Zap } from 'lucide-react'
 import { accountTotals, money, paid, splitEven } from '../logic.ts'
-import { can, addLine, closeEmpty, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
+import { can, addLine, closeEmpty, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, Modal } from '../ui.tsx'
+import { AuthPrompt, CatIcon, Modal, shrinkPhoto } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
@@ -187,6 +187,9 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   const [fe, setFe] = useState(false)
   const [cust, setCust] = useState<Customer>({ docType: 'NIT', doc: '', name: '', email: '' })
   const [base, setBase] = useState('')
+  const [photo, setPhoto] = useState<string>()
+  const camera = useRef<HTMLInputElement>(null)
+  const transfer = payments.some((p) => /transfer/i.test(p.method))
   const sum = paid(payments)
   const cashDue = payments.filter((p) => p.method === 'Efectivo').reduce((x, p) => x + p.amount, 0)
   const setP = (i: number, patch: Partial<Payment>) => setPayments(payments.map((p, j) => (j === i ? { ...p, ...patch } : p)))
@@ -205,7 +208,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
     </Modal>
   )
 
-  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined, !quick)) onPaid() }
+  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } }
 
   return (
     <Modal title={`Cobrar ${money(total)}`} onClose={onClose}>
@@ -249,6 +252,16 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
           </div>
         )}
 
+        {transfer && (
+          <div className="row">
+            {/* capture abre la cámara trasera en el celular; en computador deja elegir un archivo */}
+            <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto del comprobante"
+              onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await shrinkPhoto(f).catch(() => (toast('No se pudo leer la foto', 'error'), undefined))) }} />
+            <button onClick={() => camera.current?.click()}><Camera size={18} aria-hidden /> {photo ? 'Cambiar foto' : 'Foto del comprobante'}</button>
+            {photo ? <img src={`data:image/jpeg;base64,${photo}`} alt="Comprobante de la transferencia" style={{ height: 72, borderRadius: 6 }} />
+              : <span className="muted" style={{ fontSize: '.85rem' }}>Toma la foto del pago en el celular del cliente: queda adjunta a la venta.</span>}
+          </div>
+        )}
         <label className="row"><input type="checkbox" checked={fe} onChange={(e) => setFe(e.target.checked)} /> El cliente pide factura electrónica</label>
         {fe && (
           <div className="stack card">
