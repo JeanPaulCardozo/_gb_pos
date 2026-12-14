@@ -68,7 +68,7 @@ function Shell({ user }: { user: User }) {
           <span className={`dot ${cash ? 'ok' : ''}`} title={cash ? 'Caja abierta' : 'Caja cerrada'} />
           <div className="who-actions">
             <ThemeToggle />
-            <button className="ghost" onClick={logout} aria-label="Salir" title="Salir"><LogOut size={20} aria-hidden /></button>
+            <button className="ghost" onClick={() => logout(true)} aria-label="Salir y terminar turno" title="Salir y terminar turno"><LogOut size={20} aria-hidden /></button>
           </div>
         </div>
       </nav>

@@ -275,7 +275,7 @@ test('el admin elimina a quien no tiene historial; a quien ya vendió solo se le
   await page.getByRole('button', { name: 'Eliminar' }).click()
   await page.getByRole('dialog', { name: '¿Eliminar a Mateo?' }).getByRole('button', { name: 'Eliminar' }).click()
   await expect(page.getByText('desactívalo en lugar de eliminarlo')).toBeVisible()
-  await expect(page.getByRole('row', { name: /Mateo/ })).toHaveCount(1)
+  await expect(page.getByRole('row', { name: /Mateo/ }).getByRole('button', { name: 'Editar' })).toHaveCount(1) // sigue en el personal (también sale en Turnos)
 })
 
 test('venta rápida: mostrador, cobrar ya, sin comandas ni factura impresa', async ({ page }) => {
@@ -295,4 +295,14 @@ test('venta rápida: mostrador, cobrar ya, sin comandas ni factura impresa', asy
   await page.getByRole('button', { name: 'Facturación' }).click()
   await page.getByRole('row').filter({ hasText: inv.number }).getByRole('button', { name: 'Comprobante' }).click()
   await expect(page.getByRole('dialog').getByRole('img', { name: 'Comprobante de la transferencia' })).toBeVisible()
+})
+
+test('la sesión sigue al recargar; entrar abre el turno y Salir lo cierra', async ({ page }) => {
+  await enter(page, pins.mateo)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Salón' })).toBeVisible() // no volvió a pedir el PIN
+  await expect.poll(async () => (await api('GET', '/sync')).data.attendance.filter((a: { userId: string; out?: string }) => a.userId === 'mateo' && !a.out).length).toBe(1)
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
+  await expect.poll(async () => (await api('GET', '/sync')).data.attendance.filter((a: { userId: string; out?: string }) => a.userId === 'mateo' && !a.out).length).toBe(0)
 })

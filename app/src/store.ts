@@ -41,7 +41,8 @@ let ui: {
   user?: User; token?: string; ready: boolean; online: boolean; pending: number; waitingFor?: string; failed: Failed[]
   print: Ticket[]; toast?: { msg: string; kind: 'ok' | 'error' }
 } = { ready: !!state.settings.businessName, online: true, pending: outbox.length, failed: load(FAILED_KEY, []), print: [] }
-try { Object.assign(ui, JSON.parse(sessionStorage.getItem(KEY) ?? '{}')) } catch { /* sin sesión */ }
+// localStorage, no sessionStorage: la sesión sigue abierta al cerrar la app o recargar; solo "Salir" la cierra.
+try { Object.assign(ui, JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { /* sin sesión */ }
 if (ui.user && ui.token) known[ui.user.id] ??= { user: ui.user, token: ui.token, check: '' }
 
 const listeners = new Set<() => void>()
@@ -163,6 +164,10 @@ async function drain() {
         outbox.shift(); save(OUTBOX_KEY, outbox)
         replayed ||= op.offline
         settle(op.id, res)
+        // salió y ya no le queda nada por enviar: su token no se queda en la tablet
+        if (op.path === '/auth/shift/end' && op.userId !== ui.user?.id && !outbox.some((x) => x.userId === op.userId)) {
+          known[op.userId] = { ...who!, token: '' }; save(KNOWN_KEY, known)
+        }
         if (!ui.online || ui.waitingFor) setUi({ online: true, waitingFor: undefined })
       } catch (e) {
         if (e instanceof NetError) {
@@ -211,7 +216,7 @@ addEventListener('pagehide', () => flush())
 const describe = (op: Op) => {
   const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'],
     [/^\/cash\/open/, 'Apertura de caja'], [/^\/cash\/close/, 'Cierre de caja'], [/^\/accounts$/, 'Cuenta nueva'],
-    [/adjust$/, 'Ajuste de inventario'], [/^\/purchases/, 'Compra'], [/^\/auth\/clock/, 'Marcación de turno']] as const
+    [/adjust$/, 'Ajuste de inventario'], [/^\/purchases/, 'Compra'], [/^\/auth\/clock/, 'Marcación de turno'], [/^\/auth\/shift/, 'Turno']] as const
   const name = known[op.userId]?.user.name ?? op.userId
   return `${kind.find(([re]) => re.test(op.path))?.[1] ?? `${op.method} ${op.path}`} · ${name} · ${new Date(op.at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}`
 }
@@ -318,7 +323,7 @@ export function resetPerms() {
 }
 
 // ---------- sesión ----------
-const saveSession = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ user: ui.user, token: ui.token })) } catch { /* */ } }
+const saveSession = () => { try { localStorage.setItem(KEY, JSON.stringify({ user: ui.user, token: ui.token })) } catch { /* */ } }
 
 /** Huella del PIN para reconocerlo sin conexión. Sin crypto.subtle (http sin TLS) no hay entrada sin conexión. */
 async function pinCheck(userId: string, pin: string) {
@@ -334,6 +339,9 @@ async function knownByPin(pin: string) {
 function start(user: User, token: string) {
   setUi({ user, token, ready: !!state.settings.businessName })
   saveSession()
+  // entrar con el PIN marca la entrada del turno (si ya había uno abierto, sigue ese)
+  if (!state.attendance.some((a) => a.userId === user.id && !a.out)) set((d) => { d.attendance.push({ id: uid(), userId: user.id, in: now() }) })
+  send('POST', '/auth/shift/start')
   rev = 0
   drain() // si había cambios esperando a esta persona, salen ahora
   pull()
@@ -356,36 +364,23 @@ export async function login(pin: string) {
   }
 }
 
-export function logout() {
+/** endShift: solo el botón Salir termina el turno. Una sesión vencida, un PIN cambiado o un acceso quitado no lo cierran. */
+export function logout(endShift = false) {
   flush()
+  if (endShift && ui.user) {
+    const id = ui.user.id
+    set((d) => { for (const a of d.attendance) if (a.userId === id && !a.out) a.out = now() })
+    send('POST', '/auth/shift/end') // va con el token de quien sale; se borra cuando la API lo confirme (ver drain)
+  }
   // los datos se quedan en el dispositivo: el siguiente en entrar (con o sin conexión) los necesita.
   // El token sí se borra si no tiene cambios por enviar: así quien use la tablet después no puede tomarlo.
   const id = ui.user?.id
   if (id && known[id] && !outbox.some((op) => op.userId === id)) { known[id].token = ''; save(KNOWN_KEY, known) }
   state = { ...state, invoices: state.invoices.map((i) => ({ ...i, customer: undefined })) }
   setUi({ user: undefined, token: undefined })
-  try { sessionStorage.removeItem(KEY) } catch { /* */ }
+  try { localStorage.removeItem(KEY) } catch { /* */ }
 }
 if (ui.token) { drain(); pull() }
-
-/** Marca entrada o salida del turno con el PIN, sin entrar. Sin conexión, solo para quien ya entró en este dispositivo. */
-export async function clock(pin: string) {
-  try { return await http<{ user: User; action: 'entrada' | 'salida' }>('POST', '/auth/clock', { pin }, undefined) }
-  catch (e) {
-    if (!(e instanceof NetError)) return void toast((e as Error).message, 'error')
-    const k = await knownByPin(pin)
-    if (!k) return void toast('Sin conexión: ese PIN aún no ha entrado en este dispositivo', 'error')
-    const open = state.attendance.find((a) => a.userId === k.user.id && !a.out)
-    const op: Op = { id: uid() + uid(), userId: k.user.id, method: 'POST', path: '/auth/clock', body: { pin }, at: now(), offline: true }
-    outbox.push(op); save(OUTBOX_KEY, outbox); setUi({ pending: outbox.length, online: false })
-    drain()
-    set((d) => {
-      if (open) d.attendance.find((a) => a.id === open.id)!.out = now()
-      else d.attendance.push({ id: uid(), userId: k.user.id, in: now() })
-    })
-    return { user: k.user, action: open ? 'salida' as const : 'entrada' as const }
-  }
-}
 
 // ---------- catálogo (productos, mesas, convenios, insumos, subrecetas) ----------
 type Coll = 'products' | 'tables' | 'convenios' | 'stock' | 'subRecipes'
