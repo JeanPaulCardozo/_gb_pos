@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { APP_NAME, FULL_ACCESS, ROLE_LABEL, type Perm } from './config.ts'
 import { can, logout, openCash, useStore, useUi } from './store.ts'
-import { Armchair, ChartLine, ChefHat, EllipsisVertical, FileDown, FileText, Handshake, KeyRound, LogOut, Package, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Armchair, ChartLine, ChefHat, EllipsisVertical, FileDown, FileText, Handshake, KeyRound, LogOut, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { Modal, PrintHost, SyncBanner, ThemeToggle, Toast } from './ui.tsx'
 import type { User } from './types.ts'
 import Login from './screens/Login.tsx'
@@ -36,6 +36,8 @@ const NAV: { id: string; label: string; icon: LucideIcon; perm: Perm }[] = [
 // En el celular solo estas van en la barra; el resto, en el botón de 3 puntos.
 const ESSENTIAL = ['mesas', 'cuentas', 'caja', 'ajustes']
 
+const MINI_KEY = 'mc-menu-mini'
+
 export type Go = (view: string, accountId?: string) => void
 
 export default function App() {
@@ -50,6 +52,10 @@ function Shell({ user }: { user: User }) {
   const [nav, setNav] = useState<{ view: string; accountId?: string }>({ view: 'mesas' })
   const go: Go = (view, accountId) => setNav({ view, accountId })
   const [more, setMore] = useState(false)
+  // menú minimizado: solo íconos, para que la sección ocupe el ancho; la elección queda en este navegador
+  const [mini, setMini] = useState(() => localStorage.getItem(MINI_KEY) === '1')
+  const toggleMini = () => { localStorage.setItem(MINI_KEY, mini ? '0' : '1'); setMini(!mini) }
+  const miniLabel = mini ? 'Expandir menú' : 'Minimizar menú'
   const role = user.role
   const allowed = NAV.filter((n) => (n.id === 'permisos' ? !!role && FULL_ACCESS.includes(role) : can(role, n.perm)))
   const view = nav.view === 'cuenta' || allowed.some((n) => n.id === nav.view) ? nav.view : 'mesas'
@@ -58,11 +64,12 @@ function Shell({ user }: { user: User }) {
   const openCount = s.accounts.filter((a) => a.status === 'open' && a.lines.length).length
 
   return (
-    <div className="app">
+    <div className={`app ${mini ? 'mini' : ''}`}>
       <nav className="side" aria-label="Secciones">
+        <button className="mini-toggle" onClick={toggleMini} aria-label={miniLabel} title={miniLabel}>{mini ? <PanelLeftOpen size={20} aria-hidden /> : <PanelLeftClose size={20} aria-hidden />}</button>
         <div className="brand">{APP_NAME}</div>
         {allowed.map((n) => (
-          <button key={n.id} className={`${view === n.id || (n.id === 'mesas' && view === 'cuenta') ? 'active' : ''} ${ESSENTIAL.includes(n.id) ? '' : 'extra'}`} onClick={() => go(n.id)}>
+          <button key={n.id} title={mini ? n.label : undefined} className={`${view === n.id || (n.id === 'mesas' && view === 'cuenta') ? 'active' : ''} ${ESSENTIAL.includes(n.id) ? '' : 'extra'}`} onClick={() => go(n.id)}>
             <n.icon className="nav-ico" size={20} aria-hidden /><span className="nav-label">{n.label}</span>
             {n.id === 'cuentas' && openCount > 0 && <span className="badge">{openCount}</span>}
           </button>
@@ -71,7 +78,7 @@ function Shell({ user }: { user: User }) {
           <EllipsisVertical className="nav-ico" size={20} aria-hidden /><span className="nav-label">Más</span>
         </button>
         <div className="who">
-          <span className="avatar" aria-hidden>{user.name[0]}</span>
+          <span className="avatar" aria-hidden title={user.name}>{user.name[0]}</span>
           <span className="who-text"><b>{user.name}</b><small>{ROLE_LABEL[role]}</small></span>
           <span className={`dot ${cash ? 'ok' : ''}`} title={cash ? 'Caja abierta' : 'Caja cerrada'} />
           <div className="who-actions">

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ClipboardPaste, Delete, Moon, Sun, X } from 'lucide-react'
+import { Camera, ClipboardPaste, Delete, Moon, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
-import { can, clearPrint, dismissFailed, getState, toast, useStore, useUi, type Ticket } from './store.ts'
+import { can, clearPrint, dismissFailed, getState, proofUrl, saveProof, toast, useStore, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
 
 /** sticky: no se cierra tocando afuera ni con Escape (ej. un PIN que solo se muestra una vez). */
@@ -118,6 +118,36 @@ export function VoidReasons({ accountId }: { accountId: string }) {
       <span>{new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}</span>
     </div>
   ))
+}
+
+/** Foto del comprobante de una venta por transferencia: la muestra, o deja subirla si no se tomó al cobrar. */
+export function Proof({ accountId }: { accountId: string }) {
+  const [url, setUrl] = useState<string | null>()
+  const [loading, setLoading] = useState(true)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    let alive = true, blob: string | null | undefined
+    proofUrl(accountId).then((u) => { blob = u; if (alive) { setUrl(u); setLoading(false) } else if (u) URL.revokeObjectURL(u) })
+    return () => { alive = false; if (blob) URL.revokeObjectURL(blob) }
+  }, [accountId])
+  const attach = async (file?: File) => {
+    if (!file) return
+    const image = await shrinkPhoto(file).catch(() => undefined)
+    if (!image) return toast('No se pudo leer la foto', 'error')
+    saveProof(accountId, image)
+    setUrl(`data:image/jpeg;base64,${image}`)
+  }
+  if (loading) return <p className="muted">Buscando comprobante…</p>
+  if (url) return <img src={url} alt="Comprobante de la transferencia" style={{ width: '100%', borderRadius: 'var(--radius-sm)' }} />
+  if (url === undefined) return <p className="muted">No se pudo consultar el comprobante. Revisa la conexión y vuelve a abrir.</p>
+  return (
+    <div className="stack">
+      <span className="muted">Esta venta no tiene foto del comprobante.</span>
+      {/* sin capture: el celular deja elegir entre la cámara y la galería */}
+      <input ref={input} type="file" accept="image/*" hidden aria-label="Subir comprobante" onChange={(e) => attach(e.target.files?.[0])} />
+      <button className="primary" onClick={() => input.current?.click()}><Camera size={18} aria-hidden /> Subir comprobante</button>
+    </div>
+  )
 }
 
 export function TicketView({ t }: { t: Ticket }) {

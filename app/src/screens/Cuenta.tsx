@@ -3,7 +3,7 @@ import { Camera, CreditCard, Printer, Trash2, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, Modal, shrinkPhoto, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, CatIcon, Modal, Proof, shrinkPhoto, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
@@ -133,6 +133,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
                     : <div className="row spread muted" style={{ fontSize: '.85rem' }}><span>Recibido {money(p.received)}</span><span>Cambio {money(Math.max(0, p.received - p.amount))}</span></div>)}
                 </div>
               ))}
+              {can(user?.role, 'facturacion') && invoice.payments.some((p) => /transfer/i.test(p.method)) && <Proof accountId={a.id} />}
             </div>
           )}
 

@@ -730,10 +730,10 @@ export async function registerPurchase(supplier: string, number: string, lines: 
 /** Foto del comprobante de una transferencia. Va por la cola, después del cobro: también se guarda si se cobró sin red. */
 export function saveProof(accountId: string, image: string) { send('POST', `/accounts/${accountId}/proof`, { image }) }
 
-/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. null = la venta no tiene foto. */
+/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. null = la venta no tiene foto; undefined = no se pudo consultar. */
 export async function proofUrl(accountId: string): Promise<string | null | undefined> {
   const res = await fetch(`${API}/accounts/${accountId}/proof`, { headers: { Authorization: `Bearer ${ui.token}` } }).catch(() => undefined)
   if (res?.status === 404) return null
-  if (!res?.ok) return toast('No se pudo abrir la foto', 'error'), undefined
+  if (!res?.ok) return undefined
   return URL.createObjectURL(await res.blob())
 }

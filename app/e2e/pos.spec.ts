@@ -340,7 +340,7 @@ test('factura ya cobrada: se corrige el precio, se sube el comprobante después 
 
   await row.getByRole('button', { name: 'Comprobante' }).click()
   const proof = page.getByRole('dialog', { name: 'Comprobante de la transferencia' })
-  await proof.getByLabel('Subir comprobante').setInputFiles('e2e/fixtures/comprobante.jpg')
+  await proof.locator('input[type=file]').setInputFiles('e2e/fixtures/comprobante.jpg')
   await expect(proof.getByRole('img', { name: 'Comprobante de la transferencia' })).toBeVisible()
   await proof.getByRole('button', { name: 'Cerrar' }).click()
   await page.reload()
@@ -452,4 +452,43 @@ test('el detalle de una cuenta cerrada dice cómo se pagó, con cuánto y el cam
   const pago = page.getByRole('group', { name: 'Pago', exact: true })
   await expect(pago).toContainText('Pagó en Efectivo$ 5.000')
   await expect(pago).toContainText('Recibido $ 20.000Cambio $ 15.000')
+})
+
+test('el detalle de una cuenta pagada por transferencia deja subir el comprobante', async ({ page }) => {
+  await api('POST', '/accounts', { id: 'tr1', tableId: 'b1' })
+  await api('POST', '/accounts/tr1/lines', { id: 'tr1l', productId: 'espresso' })
+  await api('POST', '/accounts/tr1/send')
+  await api('POST', '/accounts/tr1/pay', { payments: [{ method: 'Transferencia', amount: 5000 }] })
+  const abrir = async () => {
+    await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+    await page.getByRole('button', { name: 'Cerradas' }).click()
+    await page.getByRole('row').filter({ hasText: 'B1' }).click()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, '111111')
+  await abrir()
+  await expect(page.getByRole('button', { name: 'Subir comprobante' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: 'test-results/subir.png' })
+  await page.locator('input[type=file]').setInputFiles('e2e/fixtures/comprobante.jpg')
+  const foto = page.getByRole('img', { name: 'Comprobante de la transferencia' })
+  await expect(foto).toBeVisible()
+  await page.reload()
+  await abrir()
+  await expect(foto).toBeVisible() // quedó guardada en la API
+})
+
+test('en computador el menú se minimiza a íconos, la sección gana el ancho y se recuerda al recargar', async ({ page }) => {
+  await enter(page, '111111')
+  const ancho = async () => (await page.locator('main').boundingBox())!.width
+  const antes = await ancho()
+  await page.getByRole('button', { name: 'Minimizar menú' }).click()
+  expect(await ancho()).toBeGreaterThan(antes + 150)
+  await page.getByRole('button', { name: 'Inventario' }).click() // el ícono conserva su nombre
+  await expect(page.getByRole('heading', { name: 'Inventario' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: 'test-results/mini.png' })
+  await page.reload()
+  await page.getByRole('button', { name: 'Expandir menú' }).click()
+  expect(await ancho()).toBe(antes)
 })

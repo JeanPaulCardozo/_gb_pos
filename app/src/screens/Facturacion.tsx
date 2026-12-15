@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { money } from '../logic.ts'
-import { can, correctInvoice, invoiceTicket, print, proofUrl, saveProof, toast, useStore, useUi, voidInvoice } from '../store.ts'
+import { can, correctInvoice, invoiceTicket, print, toast, useStore, useUi, voidInvoice } from '../store.ts'
 import type { Invoice } from '../types.ts'
-import { AuthPrompt, Modal, shrinkPhoto, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, Modal, Proof, VoidReasons } from '../ui.tsx'
 
 export default function Facturacion() {
   const s = useStore()
@@ -11,17 +11,8 @@ export default function Facturacion() {
   const [q, setQ] = useState('')
   const [voiding, setVoiding] = useState<string>()
   const [correcting, setCorrecting] = useState<Invoice>()
-  const [proof, setProof] = useState<{ accountId: string; url: string | null }>()
+  const [proof, setProof] = useState<string>() // id de la cuenta
   const name = (id: string) => s.users.find((u) => u.id === id)?.name ?? '–'
-  const openProof = async (accountId: string) => { const url = await proofUrl(accountId); if (url !== undefined) setProof({ accountId, url }) }
-  const closeProof = () => { if (proof?.url) URL.revokeObjectURL(proof.url); setProof(undefined) }
-  const attach = async (file?: File) => {
-    if (!file || !proof) return
-    const image = await shrinkPhoto(file).catch(() => undefined)
-    if (!image) return toast('No se pudo leer la foto', 'error')
-    saveProof(proof.accountId, image)
-    setProof({ ...proof, url: `data:image/jpeg;base64,${image}` })
-  }
   const list = [...s.invoices].reverse().filter((i) => (!kind || i.kind === kind) && (!q || `${i.number} ${i.customer?.name ?? ''} ${i.customer?.doc ?? ''}`.toLowerCase().includes(q.toLowerCase()))).slice(0, 200)
 
   return (
@@ -52,7 +43,7 @@ export default function Facturacion() {
                 <td className="num">{money(i.total)}</td>
                 <td className="row">
                   <button className="sm" onClick={() => print(invoiceTicket(i))}>Ver / imprimir</button>
-                  {i.payments.some((p) => /transfer/i.test(p.method)) && <button className="sm" onClick={() => openProof(i.accountId)}>Comprobante</button>}
+                  {i.payments.some((p) => /transfer/i.test(p.method)) && <button className="sm" onClick={() => setProof(i.accountId)}>Comprobante</button>}
                   {i.customer && <button className="sm" onClick={() => toast(`Reenviada a ${i.customer!.email} (simulado)`)}>Reenviar</button>}
                   {!i.voided && i.number !== 'PROVISIONAL' && <button className="sm" onClick={() => setCorrecting(i)}>Corregir precio</button>}
                   {!i.voided && can(user?.role, 'anular') && <button className="sm danger" onClick={() => setVoiding(i.id)}>Anular</button>}
@@ -62,15 +53,7 @@ export default function Facturacion() {
           </tbody>
         </table>
       </div>
-      {proof && (
-        <Modal title="Comprobante de la transferencia" onClose={closeProof}>
-          {proof.url ? <img src={proof.url} alt="Comprobante de la transferencia" style={{ width: '100%' }} /> : (
-            <label className="stack">Esta venta no tiene foto. Tómala ahora o elige una de la galería:
-              <input type="file" accept="image/*" aria-label="Subir comprobante" onChange={(e) => attach(e.target.files?.[0])} />
-            </label>
-          )}
-        </Modal>
-      )}
+      {proof && <Modal title="Comprobante de la transferencia" onClose={() => setProof(undefined)}><Proof accountId={proof} /></Modal>}
       {correcting && <CorrectForm invoice={correcting} onClose={() => setCorrecting(undefined)} />}
       {voiding && <AuthPrompt title="Anular factura (nota crédito)" onClose={() => setVoiding(undefined)} onOk={async (reason, pin) => { await voidInvoice(voiding, reason, pin); toast('Factura anulada') }} />}
     </div>

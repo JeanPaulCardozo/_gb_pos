@@ -131,6 +131,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .side .brand { font-family: var(--font-brand); font-weight: 800; font-size: 1.75rem; line-height: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); text-shadow: var(--glow); margin: 0 .7rem 1.3rem; }
 .side button { position: relative; display: flex; justify-content: flex-start; gap: .75rem; text-align: left; background: transparent; color: var(--muted); min-height: 44px; font-weight: 500; }
 .side .more { display: none; }
+.side .mini-toggle { align-self: flex-end; width: 44px; padding: 0; justify-content: center; flex: none; }
 .side button.active { background: var(--accent-soft); color: var(--text); font-weight: 650; }
 .side button.active .nav-ico { color: var(--accent-text); }
 .nav-ico { flex: none; stroke-width: 1.9; }
@@ -146,6 +147,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pending); flex: none; }
 .dot.ok { background: var(--ok); }
 main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
+@media (min-width: 801px) {
+  .app.mini { grid-template-columns: 72px 1fr; }
+  .mini .side { padding-inline: .6rem; }
+  .mini .side .brand, .mini .who-text { display: none; }
+  .mini .side .mini-toggle { align-self: center; }
+  .mini .side button { justify-content: center; padding-inline: 0; }
+  .mini .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* oculto a la vista, no al lector de pantalla */
+  .mini .badge { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; padding: 0 4px; font-size: .65rem; }
+  .mini .who { padding: .5rem 0; justify-content: center; }
+  .mini .who-actions { flex-direction: column; }
+}
 .swipe { min-height: 100%; align-content: start; } /* toda la pantalla recibe el gesto */
 .swipe, .swipe .scroll { touch-action: pan-y; } /* sin esto Chrome toma el gesto sobre la tabla como "página anterior" */
 .oneline td, .oneline th { white-space: nowrap; padding-block: .5em; }
@@ -159,7 +171,7 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
   main { padding: 1rem 1rem 1.2rem; grid-row: 1; }
   /* barra inferior tipo app */
   .side { grid-row: 2; flex-direction: row; overflow-x: auto; padding: .3rem .4rem calc(.3rem + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); gap: .1rem; }
-  .side .brand, .side .who, .side .extra { display: none; }
+  .side .brand, .side .who, .side .extra, .side .mini-toggle { display: none; }
   .side .more { display: flex; }
   .side button { flex: 1; flex-direction: column; gap: .15rem; min-width: 66px; min-height: 54px; padding: .3rem .35rem; font-size: .7rem; justify-content: center; text-align: center; }
   .side button.active { background: transparent; }
