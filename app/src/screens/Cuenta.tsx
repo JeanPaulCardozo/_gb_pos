@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CreditCard, Printer, X, Zap } from 'lucide-react'
+import { Camera, CreditCard, Printer, Trash2, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
-import { can, addLine, closeEmpty, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
+import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
 import { AuthPrompt, CatIcon, Modal, shrinkPhoto, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
@@ -17,6 +17,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
   const [q, setQ] = useState('')
   const [voiding, setVoiding] = useState<string | 'all'>()
   const [splitting, setSplitting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [paying, setPaying] = useState<false | 'normal' | 'quick'>(false)
   // una cuenta que se abrió y se dejó sin nada no debe dejar la mesa ocupada
   useEffect(() => () => closeEmpty(accountId), [accountId])
@@ -26,6 +27,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
   const t = accountTotals(a, s.convenios, s.settings.taxRate)
   const products = s.products.filter((p) => (q ? fold(p.name).includes(fold(q)) : p.category === cat))
   const isOpen = a.status === 'open'
+  const voided = a.status === 'void' || !!s.invoices.find((i) => i.id === a.invoiceId)?.voided
   const active = a.lines.filter((l) => l.status !== 'void')
   const inAccount = (id: string) => active.filter((l) => l.productId === id).reduce((x, l) => x + l.qty, 0)
   const canSell = (p: Product) => p.available && remaining(p) > 0
@@ -43,10 +45,10 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
     <div className="stack">
       <div className="row spread">
         <div className="row">
-          <button className="ghost" onClick={() => go('mesas')}>← Salón</button>
+          <button className="ghost" onClick={() => go(isOpen ? 'mesas' : 'cuentas')}>← {isOpen ? 'Salón' : 'Cuentas'}</button>
           <h1 style={{ margin: 0 }}>Mesa {table?.name}</h1>
           <input aria-label="Nombre de la cuenta" value={a.label} onChange={(e) => renameAccount(a.id, e.target.value)} disabled={!isOpen} style={{ width: 160 }} />
-          <span className={`pill ${isOpen ? 'gold' : a.status === 'paid' ? 'ok' : 'bad'}`}>{isOpen ? 'Abierta' : a.status === 'paid' ? 'Pagada' : 'Anulada'}</span>
+          <span className={`pill ${isOpen ? 'gold' : voided ? 'bad' : 'ok'}`}>{isOpen ? 'Abierta' : voided ? 'Anulada' : 'Pagada'}</span>
         </div>
         {isOpen && active.length > 0 && <button className="sm" onClick={() => { const id = openAccount(a.tableId); if (id) go('cuenta', id) }}>+ Otra cuenta en esta mesa</button>}
       </div>
@@ -58,8 +60,8 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
         <span><small>Duración</small>{minutes(a.openedAt, a.closedAt)} min</span>
       </div>
 
-      <div className="order">
-        <section className="stack" aria-label="Productos">
+      <div className={`order ${isOpen ? '' : 'closed'}`}>
+        {isOpen && <section className="stack" aria-label="Productos">
           <input type="search" placeholder="Buscar producto (Enter agrega el primero)" aria-label="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
           {!q && <div className="cats">{s.settings.categories.map((c) => <button key={c} className={c === cat ? 'active' : ''} onClick={() => setCat(c)}><CatIcon c={c} size={16} /> {c}</button>)}</div>}
           <div className="grid" style={{ '--min': '150px' } as React.CSSProperties}>
@@ -78,7 +80,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
             })}
           </div>
           {q && !products.length && <p className="muted">Ningún producto coincide con "{q}".</p>}
-        </section>
+        </section>}
 
         <aside id="detalle" className="card stack" aria-label="Cuenta">
           <div>
@@ -135,6 +137,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
               : <button className="danger sm" onClick={() => setVoiding('all')}>Anular cuenta completa</button>}
           </>}
           {!isOpen && active.length > 0 && <button onClick={() => preBill(a.id)}><Printer size={18} /> Reimprimir detalle</button>}
+          {can(user?.role, 'ajustes') && a.lines.length > 0 && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
         </aside>
       </div>
 
@@ -149,6 +152,18 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
 
       {voiding && <AuthPrompt title={voiding === 'all' ? 'Anular cuenta' : 'Anular producto'} onClose={() => setVoiding(undefined)}
         onOk={async (reason, pin) => { if (voiding === 'all') { await voidAccount(a.id, reason, pin); go('mesas') } else await voidLine(a.id, voiding, reason, pin); toast('Anulación registrada') }} />}
+      {deleting && (
+        <Modal title="¿Eliminar esta cuenta?" onClose={() => setDeleting(false)}>
+          <div className="stack">
+            <p>Mesa {table?.name} · {a.label} · {money(t.total)}. Se borra por completo, con su factura, y los insumos vuelven al inventario. No se puede deshacer.</p>
+            <p className="muted">Úsalo solo para pruebas. Si la venta fue real, anúlala: así queda el registro.</p>
+            <div className="row">
+              <button className="danger" onClick={async () => { if (await deleteAccount(a.id)) { toast('Cuenta eliminada'); go('cuentas') } else setDeleting(false) }}>Sí, eliminar</button>
+              <button onClick={() => setDeleting(false)}>Cancelar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {splitting && <SplitModal accountId={a.id} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); go('cuenta', id) }} />}
       {paying && <PayModal accountId={a.id} total={t.total} quick={paying === 'quick'} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
     </div>

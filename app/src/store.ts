@@ -572,6 +572,17 @@ export function closeEmpty(accountId: string) {
   send('POST', `/accounts/${accountId}/close-empty`)
 }
 
+/** Borra una cuenta de prueba con su factura, anulaciones y foto; la API devuelve los insumos al inventario. */
+export async function deleteAccount(id: string) {
+  try { await send('DELETE', `/accounts/${id}`) } catch { return false }
+  set((d) => {
+    d.accounts = d.accounts.filter((a) => a.id !== id)
+    d.invoices = d.invoices.filter((i) => i.accountId !== id)
+    d.voids = d.voids.filter((v) => v.accountId !== id)
+  })
+  return true
+}
+
 /** Separa líneas a una cuenta nueva de la misma mesa (para pagar en dos cuentas). */
 export function moveLines(accountId: string, lineIds: string[]) {
   const id = uid()

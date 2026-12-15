@@ -110,7 +110,7 @@ export function VoidReasons({ accountId }: { accountId: string }) {
   const name = (id: string) => users.find((u) => u.id === id)?.name ?? '–'
   return voids.filter((v) => v.accountId === accountId).map((v) => (
     <div key={v.id} className="muted" style={{ fontSize: '.85rem' }}>
-      {v.detail} anulado: <b>{v.reason}</b><br />Pidió {name(v.requestedBy)} · autorizó {name(v.by)} · {new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
+      Anulación · {v.detail}: <b>{v.reason}</b><br />Pidió {name(v.requestedBy)} · autorizó {name(v.by)} · {new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
     </div>
   ))
 }

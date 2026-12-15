@@ -355,7 +355,22 @@ test('factura ya cobrada: se corrige el precio, se sube el comprobante después 
   await expect(row).toContainText('cliente devolvió')
   await page.getByRole('button', { name: 'Cuentas' }).click()
   await page.getByRole('button', { name: 'Cerradas' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const account = page.getByRole('row').filter({ hasText: 'M4' })
+  await expect(account).toContainText('anulada')
+  expect((await account.boundingBox())!.height).toBeLessThan(50) // una sola línea, también en el celular
+  expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(-10) // cabe sin deslizar
+  await page.screenshot({ path: 'test-results/cuentas.png' })
+  await account.click() // sin botón Ver: la fila abre el detalle
   await expect(page.getByText('cliente devolvió')).toBeVisible()
+  await page.screenshot({ path: 'test-results/detalle.png' })
+
+  await page.getByRole('button', { name: 'Eliminar cuenta' }).click()
+  await page.getByRole('button', { name: 'Sí, eliminar' }).click()
+  await expect(page.getByRole('status')).toHaveText('Cuenta eliminada')
+  await expect(page.getByRole('button', { name: 'Cerradas' })).toHaveAttribute('aria-pressed', 'true') // vuelve a la misma pestaña
+  await expect(account).toHaveCount(0)
+  expect((await api('GET', '/sync')).data.invoices.some((i: { number: string }) => i.number === number)).toBe(false)
 })
 
 test('buscar en menú e inventario filtra sin importar tildes', async ({ page }) => {
