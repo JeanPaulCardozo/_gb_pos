@@ -528,3 +528,40 @@ test('el comprobante también puede ser un PDF, al cobrar y al abrir la cuenta d
   await expect(link).toBeVisible()
   expect(await link.evaluate(async (a: HTMLAnchorElement) => (await (await fetch(a.href)).text()).slice(0, 5))).toBe('%PDF-')
 })
+
+test('Cuentas cerradas: ícono por tipo de pago y filtro', async ({ page }) => {
+  const venta = async (id: string, tableId: string, payments: object[]) => {
+    await api('POST', '/accounts', { id, tableId })
+    await api('POST', `/accounts/${id}/lines`, { id: `${id}l`, productId: 'espresso' })
+    await api('POST', `/accounts/${id}/send`)
+    await api('POST', `/accounts/${id}/pay`, { payments })
+  }
+  await venta('f1', 'b3', [{ method: 'Efectivo', amount: 5000 }])
+  await venta('f2', 'b4', [{ method: 'Efectivo', amount: 2000 }, { method: 'Transferencia', amount: 3000 }])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, '111111')
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+  await page.getByRole('button', { name: 'Cerradas' }).click()
+  const fila = (mesa: string) => page.getByRole('row').filter({ hasText: mesa })
+  await expect(fila('B3').getByRole('img', { name: 'Efectivo' })).toBeVisible()
+  await expect(fila('B3').getByRole('img', { name: 'Transferencia' })).toHaveCount(0)
+  await expect(fila('B4').getByRole('img')).toHaveCount(2) // pagada de las dos formas
+  expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(-10) // sigue cabiendo
+  await page.screenshot({ path: 'test-results/pagos.png', fullPage: true })
+  await page.setViewportSize({ width: 360, height: 740 }) // celular pequeño
+  expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(-10)
+
+  const filtro = page.getByRole('group', { name: 'Filtrar por tipo de pago' })
+  const { data } = await api('GET', '/sync')
+  const esperado = data.invoices.filter((i: { voided: boolean }) => !i.voided).flatMap((i: { payments: { method: string; amount: number }[] }) => i.payments)
+    .filter((p: { method: string }) => p.method === 'Transferencia').reduce((x: number, p: { amount: number }) => x + p.amount, 0)
+  await filtro.getByRole('button', { name: 'Transferencia' }).click()
+  await expect(fila('B3')).toHaveCount(0)
+  await expect(fila('B4')).toBeVisible()
+  await expect(page.locator('.card', { hasText: 'Cobrado en Transferencia' })).toContainText(`$ ${esperado.toLocaleString('es-CO')}`)
+  await fila('B4').click()
+  await page.getByRole('button', { name: '← Cuentas' }).click()
+  await expect(filtro.getByRole('button', { name: 'Transferencia' })).toHaveAttribute('aria-pressed', 'true') // se conserva al volver
+  await filtro.getByRole('button', { name: 'Todos' }).click()
+  await expect(fila('B3')).toBeVisible()
+})

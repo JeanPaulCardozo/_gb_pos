@@ -1,14 +1,22 @@
 import { useRef, useState, type TouchEvent } from 'react'
-import { FileDown } from 'lucide-react'
-import { accountTotals, money } from '../logic.ts'
+import { Banknote, CreditCard, FileDown, Smartphone } from 'lucide-react'
+import { accountTotals, money, paid } from '../logic.ts'
 import { can, downloadClosedAccounts, useStore, useUi } from '../store.ts'
 import { Modal } from '../ui.tsx'
 import type { Account } from '../types.ts'
 import type { Go } from '../App.tsx'
 import { hhmm, minutes } from './Cuenta.tsx'
 
-// Al volver de un detalle se sigue en la misma pestaña y día (sin día = hoy).
-const last: { tab: 'abiertas' | 'cerradas'; day?: string } = { tab: 'abiertas' }
+// Al volver de un detalle se sigue en la misma pestaña, día (sin día = hoy) y tipo de pago.
+const last: { tab: 'abiertas' | 'cerradas'; day?: string; method: string } = { tab: 'abiertas', method: '' }
+
+/** Se distinguen por forma y color: billete verde = efectivo, celular azul = transferencia, tarjeta = lo demás. */
+function PayIcon({ method, label = false }: { method: string; label?: boolean }) {
+  const I = method === 'Efectivo' ? Banknote : /transfer|nequi|daviplata/i.test(method) ? Smartphone : CreditCard
+  const color = I === Banknote ? 'var(--ok)' : I === Smartphone ? 'var(--pending)' : 'var(--accent-text)'
+  // con el nombre escrito al lado el ícono sobra para el lector de pantalla
+  return <I size={20} color={color} {...(label ? { 'aria-hidden': true } : { role: 'img', 'aria-label': method })}>{!label && <title>{method}</title>}</I>
+}
 
 export default function Cuentas({ go }: { go: Go }) {
   const s = useStore()
@@ -17,16 +25,21 @@ export default function Cuentas({ go }: { go: Go }) {
   const [tab, setTab] = useState(last.tab)
   const today = new Date().toLocaleDateString('en-CA')
   const [day, setDay] = useState(last.day ?? today)
-  last.tab = tab; last.day = day === today ? undefined : day
+  const [method, setMethod] = useState(last.method) // '' = todos
+  last.tab = tab; last.day = day === today ? undefined : day; last.method = method
   const name = (id?: string) => s.users.find((u) => u.id === id)?.name ?? '–'
   const sameDay = (iso?: string) => !!iso && new Date(iso).toLocaleDateString('en-CA') === day
 
   // pagada y luego anulada su factura: no cuenta como cobrada
-  const isVoid = (a: Account) => a.status === 'void' || !!s.invoices.find((i) => i.id === a.invoiceId)?.voided
+  const invoices = new Map(s.invoices.map((i) => [i.id, i]))
+  const isVoid = (a: Account) => a.status === 'void' || !!invoices.get(a.invoiceId ?? '')?.voided
+  const payments = (a: Account) => invoices.get(a.invoiceId ?? '')?.payments ?? []
   const open = s.accounts.filter((a) => a.status === 'open' && a.lines.length)
-  const closed = s.accounts.filter((a) => a.status !== 'open' && sameDay(a.closedAt)).sort((x, y) => (y.closedAt ?? '').localeCompare(x.closedAt ?? ''))
+  const closed = s.accounts.filter((a) => a.status !== 'open' && sameDay(a.closedAt) && (!method || payments(a).some((p) => p.method === method))).sort((x, y) => (y.closedAt ?? '').localeCompare(x.closedAt ?? ''))
   const list = tab === 'abiertas' ? open : closed
-  const total = list.reduce((x, a) => x + (isVoid(a) ? 0 : accountTotals(a, s.convenios, s.settings.taxRate).total), 0)
+  // con filtro, de una cuenta pagada de varias formas solo suma lo que se pagó con ese método
+  const amount = (a: Account) => tab === 'cerradas' && method ? paid(payments(a).filter((p) => p.method === method)) : accountTotals(a, s.convenios, s.settings.taxRate).total
+  const total = list.reduce((x, a) => x + (isVoid(a) ? 0 : amount(a)), 0)
 
   // deslizar con el dedo cambia de pestaña; si el gesto es más vertical que horizontal, es scroll
   const from = useRef({ x: 0, y: 0 })
@@ -52,15 +65,21 @@ export default function Cuentas({ go }: { go: Go }) {
         </div>
       </div>
 
+      {tab === 'cerradas' && (
+        <div className="seg" role="group" aria-label="Filtrar por tipo de pago">
+          {['', ...s.settings.paymentMethods].map((m) => <button key={m} aria-pressed={method === m} onClick={() => setMethod(m)}>{m ? <><PayIcon method={m} label /> {m}</> : 'Todos'}</button>)}
+        </div>
+      )}
+
       <div className="grid" style={{ '--min': '170px' } as React.CSSProperties}>
-        <div className="card"><div className="muted">{tab === 'abiertas' ? 'Por cobrar' : 'Cobrado'}</div><div className="kpi">{money(total)}</div></div>
+        <div className="card"><div className="muted">{tab === 'abiertas' ? 'Por cobrar' : method ? `Cobrado en ${method}` : 'Cobrado'}</div><div className="kpi">{money(total)}</div></div>
         <div className="card"><div className="muted">Cuentas</div><div className="kpi">{list.length}</div></div>
         {tab === 'cerradas' && <div className="card"><div className="muted">Tiempo promedio en mesa</div><div className="kpi">{closed.length ? Math.round(closed.reduce((x, a) => x + minutes(a.openedAt, a.closedAt), 0) / closed.length) : 0} min</div></div>}
       </div>
 
       <div className="card scroll">
         <table className="oneline">
-          <thead><tr><th>Mesa</th><th className="wide">Cuenta</th><th>Estado</th><th>{tab === 'abiertas' ? 'Abierta' : 'Cerrada'}</th><th className="wide">{tab === 'abiertas' ? 'Abrió' : 'Cerró'}</th><th className="num wide">Duración</th><th className="num">Total</th></tr></thead>
+          <thead><tr><th>Mesa</th><th className="wide">Cuenta</th><th className={tab === 'cerradas' ? 'wide' : ''}>Estado</th><th>{tab === 'abiertas' ? 'Abierta' : 'Cerrada'}</th><th className="wide">{tab === 'abiertas' ? 'Abrió' : 'Cerró'}</th><th className="num wide">Duración</th>{tab === 'cerradas' && <th>Pago</th>}<th className="num">Total</th></tr></thead>
           <tbody>
             {list.map((a) => {
               const t = accountTotals(a, s.convenios, s.settings.taxRate)
@@ -70,20 +89,22 @@ export default function Cuentas({ go }: { go: Go }) {
                 <tr key={a.id} onClick={() => go('cuenta', a.id)}>
                   <td><button className="link">{s.tables.find((x) => x.id === a.tableId)?.name ?? '?'}</button></td>
                   <td className="wide">{a.label}</td>
-                  <td>
+                  <td className={tab === 'cerradas' ? 'wide' : ''}>
                     {a.status === 'open' && (t.pending ? <span className="pill warn">{t.pending} sin enviar</span> : <span className="pill gold">abierta</span>)}
                     {a.status !== 'open' && <span className={`pill ${voided ? 'bad' : 'ok'}`}>{voided ? 'anulada' : 'pagada'}</span>}
                   </td>
-                  <td>{hhmm(a.closedAt ?? a.openedAt)}</td>
+                  {/* en el celular no hay columna Estado: el ícono de pago ya dice que se pagó, y una anulada lo dice en vez de la hora */}
+                  <td>{voided && <span className="pill bad narrow">anulada</span>}<span className={voided ? 'wide' : ''}>{hhmm(a.closedAt ?? a.openedAt)}</span></td>
                   <td className="wide">{name(a.closedBy ?? a.openedBy)}</td>
                   <td className="num wide">{minutes(a.openedAt, a.closedAt)} min</td>
+                  {tab === 'cerradas' && <td>{[...new Set(payments(a).map((p) => p.method))].map((m) => <PayIcon key={m} method={m} />)}</td>}
                   <td className="num">{money(t.total)}</td>
                 </tr>
               )
             })}
           </tbody>
         </table>
-        {!list.length && <p className="muted">{tab === 'abiertas' ? 'No hay cuentas abiertas. Se abren tocando una mesa en el Salón.' : 'No hay cuentas cerradas ese día.'}</p>}
+        {!list.length && <p className="muted">{tab === 'abiertas' ? 'No hay cuentas abiertas. Se abren tocando una mesa en el Salón.' : method ? `No hay cuentas pagadas en ${method} ese día.` : 'No hay cuentas cerradas ese día.'}</p>}
       </div>
       {exporting && <ExportModal day={day} today={today} onClose={() => setExporting(false)} />}
     </div>
