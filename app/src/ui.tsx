@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, ClipboardPaste, Delete, Moon, Sun, X } from 'lucide-react'
+import { Camera, ClipboardPaste, Delete, FileText, Moon, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
 import { can, clearPrint, dismissFailed, getState, proofUrl, saveProof, toast, useStore, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
@@ -120,31 +120,32 @@ export function VoidReasons({ accountId }: { accountId: string }) {
   ))
 }
 
-/** Foto del comprobante de una venta por transferencia: la muestra, o deja subirla si no se tomó al cobrar. */
+/** Comprobante de una venta por transferencia (foto o PDF): lo muestra, o deja subirlo si no se adjuntó al cobrar. */
 export function Proof({ accountId }: { accountId: string }) {
-  const [url, setUrl] = useState<string | null>()
+  const [file, setFile] = useState<{ url: string; pdf: boolean } | null>()
   const [loading, setLoading] = useState(true)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    let alive = true, blob: string | null | undefined
-    proofUrl(accountId).then((u) => { blob = u; if (alive) { setUrl(u); setLoading(false) } else if (u) URL.revokeObjectURL(u) })
-    return () => { alive = false; if (blob) URL.revokeObjectURL(blob) }
+    let alive = true
+    proofUrl(accountId).then((f) => { if (alive) { setFile(f); setLoading(false) } else if (f) URL.revokeObjectURL(f.url) })
+    return () => { alive = false }
   }, [accountId])
-  const attach = async (file?: File) => {
-    if (!file) return
-    const image = await shrinkPhoto(file).catch(() => undefined)
-    if (!image) return toast('No se pudo leer la foto', 'error')
-    saveProof(accountId, image)
-    setUrl(`data:image/jpeg;base64,${image}`)
+  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url) }, [file])
+  const attach = async (f?: File) => {
+    const data = f && await readProof(f)
+    if (!data) return
+    saveProof(accountId, data)
+    setFile({ url: URL.createObjectURL(f), pdf: isPdf(data) })
   }
   if (loading) return <p className="muted">Buscando comprobante…</p>
-  if (url) return <img src={url} alt="Comprobante de la transferencia" style={{ width: '100%', borderRadius: 'var(--radius-sm)' }} />
-  if (url === undefined) return <p className="muted">No se pudo consultar el comprobante. Revisa la conexión y vuelve a abrir.</p>
+  if (file?.pdf) return <a className="pdf-link" href={file.url} target="_blank" rel="noreferrer"><FileText size={18} aria-hidden /> Abrir comprobante (PDF)</a>
+  if (file) return <img src={file.url} alt="Comprobante de la transferencia" style={{ width: '100%', borderRadius: 'var(--radius-sm)' }} />
+  if (file === undefined) return <p className="muted">No se pudo consultar el comprobante. Revisa la conexión y vuelve a abrir.</p>
   return (
     <div className="stack">
-      <span className="muted">Esta venta no tiene foto del comprobante.</span>
-      {/* sin capture: el celular deja elegir entre la cámara y la galería */}
-      <input ref={input} type="file" accept="image/*" hidden aria-label="Subir comprobante" onChange={(e) => attach(e.target.files?.[0])} />
+      <span className="muted">Esta venta no tiene comprobante. Puedes subir una foto o un PDF.</span>
+      {/* sin capture: el celular deja elegir entre la cámara, la galería y los archivos */}
+      <input ref={input} type="file" accept="image/*,application/pdf" hidden aria-label="Subir comprobante" onChange={(e) => attach(e.target.files?.[0])} />
       <button className="primary" onClick={() => input.current?.click()}><Camera size={18} aria-hidden /> Subir comprobante</button>
     </div>
   )
@@ -252,11 +253,28 @@ export function ThemeToggle({ className = 'ghost' }: { className?: string }) {
 export const Money =({ v }: { v: number }) => <>{money(v)}</>
 
 /** Foto de la cámara reducida a 1280 px en JPEG (~200 KB): cabe en la cola sin conexión. Devuelve el base64 sin prefijo. */
-export async function shrinkPhoto(file: File): Promise<string> {
+async function shrinkPhoto(file: File): Promise<string> {
   const img = await createImageBitmap(file)
   const k = Math.min(1, 1280 / Math.max(img.width, img.height))
   const c = document.createElement('canvas')
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
   return c.toDataURL('image/jpeg', 0.7).split(',')[1]
+}
+
+// Un PDF no se puede reducir como una foto, y sin red la cola se guarda en el navegador, que solo da unos 5 MB para todo.
+const MAX_PDF = 1_000_000
+export const isPdf = (base64: string) => base64.startsWith('JVBERi') // "%PDF-" en base64
+
+/** Lee el comprobante elegido (foto o PDF) en base64. Si no sirve, avisa y devuelve undefined. */
+export async function readProof(file: File): Promise<string | undefined> {
+  if (file.type !== 'application/pdf') return shrinkPhoto(file).catch(() => (toast('No se pudo leer la foto', 'error'), undefined))
+  if (file.size > MAX_PDF) return toast('El PDF pesa más de 1 MB: sube una foto o captura del comprobante', 'error'), undefined
+  const data = await new Promise<string>((ok) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => ok('')
+    r.readAsDataURL(file)
+  })
+  return isPdf(data) ? data : (toast('No se pudo leer el PDF', 'error'), undefined)
 }

@@ -214,7 +214,7 @@ addEventListener('online', () => drain())
 addEventListener('pagehide', () => flush())
 
 const describe = (op: Op) => {
-  const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'], [/correct$/, 'Corrección de precio'], [/proof$/, 'Foto de comprobante'],
+  const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'], [/correct$/, 'Corrección de precio'], [/proof$/, 'Comprobante'],
     [/^\/cash\/open/, 'Apertura de caja'], [/^\/cash\/close/, 'Cierre de caja'], [/^\/accounts$/, 'Cuenta nueva'],
     [/adjust$/, 'Ajuste de inventario'], [/^\/purchases/, 'Compra'], [/^\/auth\/clock/, 'Marcación de turno'], [/^\/auth\/shift/, 'Turno']] as const
   const name = known[op.userId]?.user.name ?? op.userId
@@ -727,13 +727,14 @@ export async function registerPurchase(supplier: string, number: string, lines: 
   } catch { return false }
 }
 
-/** Foto del comprobante de una transferencia. Va por la cola, después del cobro: también se guarda si se cobró sin red. */
+/** Foto o PDF (en base64) del comprobante de una transferencia. Va por la cola, después del cobro: también se guarda si se cobró sin red. */
 export function saveProof(accountId: string, image: string) { send('POST', `/accounts/${accountId}/proof`, { image }) }
 
-/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. null = la venta no tiene foto; undefined = no se pudo consultar. */
-export async function proofUrl(accountId: string): Promise<string | null | undefined> {
+/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. null = la venta no tiene comprobante; undefined = no se pudo consultar. */
+export async function proofUrl(accountId: string): Promise<{ url: string; pdf: boolean } | null | undefined> {
   const res = await fetch(`${API}/accounts/${accountId}/proof`, { headers: { Authorization: `Bearer ${ui.token}` } }).catch(() => undefined)
   if (res?.status === 404) return null
   if (!res?.ok) return undefined
-  return URL.createObjectURL(await res.blob())
+  const blob = await res.blob()
+  return { url: URL.createObjectURL(blob), pdf: blob.type === 'application/pdf' }
 }

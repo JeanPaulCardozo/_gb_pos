@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CreditCard, Printer, Trash2, X, Zap } from 'lucide-react'
+import { Camera, CreditCard, Paperclip, Printer, Trash2, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, Modal, Proof, shrinkPhoto, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, CatIcon, isPdf, Modal, Proof, readProof, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
@@ -219,6 +219,8 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   const [base, setBase] = useState('')
   const [photo, setPhoto] = useState<string>()
   const camera = useRef<HTMLInputElement>(null)
+  const archive = useRef<HTMLInputElement>(null)
+  const pick = async (f?: File) => { const data = f && await readProof(f); if (data) setPhoto(data) }
   const transfer = payments.some((p) => /transfer/i.test(p.method))
   const sum = paid(payments)
   const cashDue = payments.filter((p) => p.method === 'Efectivo').reduce((x, p) => x + p.amount, 0)
@@ -287,12 +289,14 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
 
         {transfer && (
           <div className="row">
-            {/* capture abre la cámara trasera en el celular; en computador deja elegir un archivo */}
-            <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto del comprobante"
-              onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await shrinkPhoto(f).catch(() => (toast('No se pudo leer la foto', 'error'), undefined))) }} />
-            <button onClick={() => camera.current?.click()}><Camera size={18} aria-hidden /> {photo ? 'Cambiar foto' : 'Foto del comprobante'}</button>
-            {photo ? <img src={`data:image/jpeg;base64,${photo}`} alt="Comprobante de la transferencia" style={{ height: 72, borderRadius: 6 }} />
-              : <span className="muted" style={{ fontSize: '.85rem' }}>Toma la foto del pago en el celular del cliente: queda adjunta a la venta.</span>}
+            {/* capture abre la cámara trasera de una vez; el otro botón es para un archivo que ya está en el dispositivo */}
+            <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto del comprobante" onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={archive} type="file" accept="image/*,application/pdf" hidden aria-label="Archivo del comprobante" onChange={(e) => pick(e.target.files?.[0])} />
+            <button onClick={() => camera.current?.click()}><Camera size={18} aria-hidden /> Tomar foto</button>
+            <button onClick={() => archive.current?.click()}><Paperclip size={18} aria-hidden /> Imagen o PDF</button>
+            {!photo ? <span className="muted" style={{ fontSize: '.85rem' }}>Adjunta el comprobante del pago: queda guardado con la venta.</span>
+              : isPdf(photo) ? <span className="pill ok">PDF adjunto</span>
+              : <img src={`data:image/jpeg;base64,${photo}`} alt="Comprobante de la transferencia" style={{ height: 72, borderRadius: 6 }} />}
           </div>
         )}
         <label className="row"><input type="checkbox" checked={fe} onChange={(e) => setFe(e.target.checked)} /> El cliente pide factura electrónica</label>

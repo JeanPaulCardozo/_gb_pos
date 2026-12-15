@@ -30,7 +30,7 @@ Para entrar, el primer admin usa el PIN que imprimió el seed. El resto del pers
 | Inventario | Insumos, ajustes manuales y movimientos |
 | Compras | Subir la factura del proveedor (XML) para sumar o crear insumos en el inventario |
 | Facturación | Tiquetes POS y facturas electrónicas emitidas, reimpresión y anulación |
-| Reportes | Ventas, ganancias, pérdidas (anulaciones, mermas, descuadres) y export CSV para Power BI |
+| Reportes | Ventas, ganancias, pérdidas (anulaciones, mermas, descuadres) y exportar la sección como imagen |
 | Personal | Empleados, PIN generados por el sistema y registro de entradas y salidas |
 | Permisos | El admin da y quita permisos a cada rol |
 | Convenios | Descuentos por acuerdo (de prueba) |

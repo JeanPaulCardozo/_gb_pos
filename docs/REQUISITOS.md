@@ -79,7 +79,7 @@ Estado: ✅ en el demo · 🟡 simulado en el demo, falta integración real · �
 | Saber todo sobre las ventas | ✅ | Ventas, ticket promedio, por día, hora, categoría, método y mesero |
 | Dónde hubo pérdidas y ganancias | ✅ | Ganancia bruta, margen por producto, anulaciones, mermas y descuadres de caja |
 | Anulaciones en el reporte | ✅ | Con quién pidió, quién autorizó y el motivo |
-| Power BI | 🟡 | "Exportar CSV (Power BI)" descarga una tabla por archivo. La conexión directa es tarea del backend |
+| Power BI | 🟡 | Ya no hay CSV en Reportes (ahora exporta una imagen); las cuentas cerradas se bajan en Excel desde Cuentas. La conexión directa es tarea del backend |
 
 ## Decisiones que tomé (se pueden cambiar)
 

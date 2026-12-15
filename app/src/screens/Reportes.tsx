@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ImageDown } from 'lucide-react'
+import { exportPng } from '../exportPng.ts'
 import { cashSummary, money, recipeCost } from '../logic.ts'
-import { useStore } from '../store.ts'
-import type { State } from '../types.ts'
+import { toast, useStore } from '../store.ts'
 import { Bars } from '../ui.tsx'
 
 const RANGES = { hoy: 0, '7 días': 7, '30 días': 30, todo: 3650 } as const
@@ -53,13 +54,20 @@ export default function Reportes() {
     <div className="card"><div className="muted">{label}</div><div className={`kpi ${bad ? 'bad-text' : ''}`}>{value}</div>{hint && <div className="muted" style={{ fontSize: '.8rem' }}>{hint}</div>}</div>
   )
 
+  const section = useRef<HTMLDivElement>(null)
+  const exportImage = () => {
+    const at = new Date()
+    exportPng(section.current!, `reportes_${at.toLocaleDateString('en-CA')}.png`, `${s.settings.businessName} · ${range} · generado ${at.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}`)
+      .catch(() => toast('No se pudo crear la imagen', 'error'))
+  }
+
   return (
-    <div className="stack">
+    <div className="stack" ref={section}>
       <div className="row spread">
         <h1>Reportes</h1>
         <div className="row">
           <div className="seg">{Object.keys(RANGES).map((r) => <button key={r} aria-pressed={r === range} onClick={() => setRange(r as keyof typeof RANGES)}>{r}</button>)}</div>
-          <ExportMenu s={s} />
+          <button className="no-export" onClick={exportImage} title="Descarga una imagen de lo que muestra esta sección"><ImageDown size={18} aria-hidden /> Exportar</button>
         </div>
       </div>
 
@@ -104,31 +112,4 @@ export default function Reportes() {
       </div>
     </div>
   )
-}
-
-/** CSV por tabla, listos para cargar en Power BI (modelo estrella: ver docs/INTEGRACIONES.md). */
-function ExportMenu({ s }: { s: State }) {
-  const csv = (name: string, rows: Record<string, unknown>[]) => {
-    if (!rows.length) return
-    const cols = Object.keys(rows[0])
-    // un texto que empieza con = + - @ lo ejecuta Excel como fórmula: se antepone ' para que quede como texto
-    const esc = (v: unknown) => `"${(typeof v === 'string' ? v.replace(/^[=+\-@\t\r]/, "'$&") : String(v ?? '')).replace(/"/g, '""')}"`
-    const body = [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n')
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }))
-    a.download = `${name}.csv`
-    a.click()
-    URL.revokeObjectURL(a.href)
-  }
-  const exportAll = () => {
-    csv('ventas_lineas', s.invoices.flatMap((i) => i.lines.map((l) => ({ factura: i.number, fecha: i.at, tipo: i.kind, mesa: i.tableName, producto_id: l.productId, producto: l.name, cantidad: l.qty, precio: l.price, anulada: !!i.voided }))))
-    csv('ventas', s.invoices.map((i) => ({ factura: i.number, fecha: i.at, tipo: i.kind, mesa: i.tableName, cajero_id: i.cashierId, bruto: i.gross, descuento: i.discount, total: i.total, impuesto: i.tax, cliente_doc: i.customer?.doc, anulada: !!i.voided })))
-    csv('pagos', s.invoices.flatMap((i) => i.payments.map((p) => ({ factura: i.number, fecha: i.at, metodo: p.method, valor: p.amount }))))
-    csv('anulaciones', s.voids.map((v) => ({ fecha: v.at, mesa: v.tableName, detalle: v.detail, motivo: v.reason, pidio_id: v.requestedBy, autorizo_id: v.by, valor: v.amount })))
-    csv('cierres_caja', s.cashSessions.map((c) => ({ apertura: c.openedAt, cierre: c.closedAt, base: c.base, contado: c.countedCash, esperado: cashSummary(c.id, c.base, s.invoices).expectedCash })))
-    csv('movimientos_inventario', s.movements.map((m) => ({ fecha: m.at, insumo_id: m.itemId, tipo: m.reason, cantidad: m.delta, nota: m.note })))
-    csv('productos', s.products.map((p) => ({ id: p.id, nombre: p.name, categoria: p.category, precio: p.price, costo: Math.round(recipeCost(p.recipe, s)) })))
-    csv('empleados', s.users.map((u) => ({ id: u.id, nombre: u.name, rol: u.role })))
-  }
-  return <button onClick={exportAll} title="Descarga un CSV por tabla">Exportar CSV (Power BI)</button>
 }
