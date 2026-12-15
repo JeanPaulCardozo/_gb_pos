@@ -13,7 +13,6 @@ export default function Login() {
       <SyncBanner />
       <div className="stack" style={{ justifyItems: 'center', gap: '1.5rem' }}>
         <div className="sign">{APP_NAME.split(' ').map((w) => <div key={w}>{w.toUpperCase()}</div>)}</div>
-        <p className="muted" style={{ margin: 0 }}>¿Cuál es la contraseña? Al entrar empieza tu turno.</p>
         <Keypad value={pin} onChange={setPin} onDone={(p) => { setPin(''); void login(p) }} />
       </div>
     </div>

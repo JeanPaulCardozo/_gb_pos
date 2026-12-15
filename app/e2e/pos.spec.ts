@@ -305,7 +305,7 @@ test('la sesión sigue al recargar; entrar abre el turno y Salir lo cierra', asy
   await expect(page.getByRole('heading', { name: 'Salón' })).toBeVisible() // no volvió a pedir el PIN
   await expect.poll(async () => (await api('GET', '/sync')).data.attendance.filter((a: { userId: string; out?: string }) => a.userId === 'mateo' && !a.out).length).toBe(1)
   await page.getByRole('button', { name: 'Salir' }).click()
-  await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
+  await expect(page.locator('.door')).toBeVisible()
   await expect.poll(async () => (await api('GET', '/sync')).data.attendance.filter((a: { userId: string; out?: string }) => a.userId === 'mateo' && !a.out).length).toBe(0)
 })
 
@@ -411,7 +411,7 @@ test('en el celular la barra trae lo esencial y el resto sale con los 3 puntos',
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await bar.getByRole('button', { name: 'Más opciones' }).click()
   await page.getByRole('button', { name: 'Salir y terminar turno' }).click()
-  await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
+  await expect(page.locator('.door')).toBeVisible()
 })
 
 test('en el celular, deslizar cambia entre cuentas abiertas y cerradas', async ({ browser }) => {
