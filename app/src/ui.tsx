@@ -109,8 +109,13 @@ export function VoidReasons({ accountId }: { accountId: string }) {
   const { voids, users } = useStore()
   const name = (id: string) => users.find((u) => u.id === id)?.name ?? '–'
   return voids.filter((v) => v.accountId === accountId).map((v) => (
-    <div key={v.id} className="muted" style={{ fontSize: '.85rem' }}>
-      Anulación · {v.detail}: <b>{v.reason}</b><br />Pidió {name(v.requestedBy)} · autorizó {name(v.by)} · {new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
+    <div key={v.id} className="void-note" role="note" aria-label="Anulación">
+      <strong>Anulación</strong>
+      <span>{v.detail}</span>
+      <b>{v.reason}</b>
+      <span>Pidió: {name(v.requestedBy)}</span>
+      <span>Autorizó: {name(v.by)}</span>
+      <span>{new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}</span>
     </div>
   ))
 }

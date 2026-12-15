@@ -1,6 +1,8 @@
 import { useRef, useState, type TouchEvent } from 'react'
+import { FileDown } from 'lucide-react'
 import { accountTotals, money } from '../logic.ts'
-import { useStore } from '../store.ts'
+import { can, downloadClosedAccounts, useStore, useUi } from '../store.ts'
+import { Modal } from '../ui.tsx'
 import type { Account } from '../types.ts'
 import type { Go } from '../App.tsx'
 import { hhmm, minutes } from './Cuenta.tsx'
@@ -10,6 +12,8 @@ const last: { tab: 'abiertas' | 'cerradas'; day?: string } = { tab: 'abiertas' }
 
 export default function Cuentas({ go }: { go: Go }) {
   const s = useStore()
+  const { user } = useUi()
+  const [exporting, setExporting] = useState(false)
   const [tab, setTab] = useState(last.tab)
   const today = new Date().toLocaleDateString('en-CA')
   const [day, setDay] = useState(last.day ?? today)
@@ -44,6 +48,7 @@ export default function Cuentas({ go }: { go: Go }) {
             <button aria-pressed={tab === 'cerradas'} onClick={() => setTab('cerradas')}>Cerradas</button>
           </div>
           {tab === 'cerradas' && <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Día" />}
+          {tab === 'cerradas' && can(user?.role, 'reportes') && <button onClick={() => setExporting(true)}><FileDown size={18} aria-hidden /> Excel</button>}
         </div>
       </div>
 
@@ -80,6 +85,26 @@ export default function Cuentas({ go }: { go: Go }) {
         </table>
         {!list.length && <p className="muted">{tab === 'abiertas' ? 'No hay cuentas abiertas. Se abren tocando una mesa en el Salón.' : 'No hay cuentas cerradas ese día.'}</p>}
       </div>
+      {exporting && <ExportModal day={day} today={today} onClose={() => setExporting(false)} />}
     </div>
+  )
+}
+
+function ExportModal({ day, today, onClose }: { day: string; today: string; onClose: () => void }) {
+  const [from, setFrom] = useState(day)
+  const [to, setTo] = useState(day)
+  const [busy, setBusy] = useState(false)
+  const download = async () => { setBusy(true); if (await downloadClosedAccounts(from, to)) onClose(); else setBusy(false) }
+  return (
+    <Modal title="Descargar cuentas cerradas" onClose={onClose}>
+      <div className="stack">
+        <p className="muted">Excel con dos hojas: una fila por cuenta (pagos, cambio, quién atendió, motivos) y una por producto.</p>
+        <div className="row">
+          <label className="stack grow">Desde<input type="date" max={today} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="stack grow">Hasta<input type="date" min={from} max={today} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
+        <button className="primary" disabled={busy || !from || !to || to < from} onClick={download}>{busy ? 'Generando…' : 'Descargar Excel'}</button>
+      </div>
+    </Modal>
   )
 }

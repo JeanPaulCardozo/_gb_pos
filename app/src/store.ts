@@ -303,6 +303,17 @@ export interface Ticket {
   lines: { left: string; right?: string; note?: string; bold?: boolean }[]
   footer?: string[]
 }
+/** Excel de las cuentas cerradas entre dos días. Lo arma la API, que tiene todo el historial; por eso necesita conexión. */
+export async function downloadClosedAccounts(from: string, to: string) {
+  const res = await fetch(`${API}/reports/closed-accounts.xlsx?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${ui.token}` } }).catch(() => undefined)
+  if (!res?.ok) return toast(res ? 'No se pudo generar el Excel' : 'Sin conexión: el Excel se genera en el servidor', 'error'), false
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await res.blob())
+  a.download = `cuentas_${from}_a_${to}.xlsx`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000) // el celular puede tardar en guardarlo
+  return true
+}
 export const print = (t: Ticket) => setUi({ print: [...ui.print, t] })
 export const clearPrint = () => setUi({ print: [] })
 

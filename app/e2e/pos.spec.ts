@@ -362,7 +362,8 @@ test('factura ya cobrada: se corrige el precio, se sube el comprobante después 
   expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(-10) // cabe sin deslizar
   await page.screenshot({ path: 'test-results/cuentas.png' })
   await account.click() // sin botón Ver: la fila abre el detalle
-  await expect(page.getByText('cliente devolvió')).toBeVisible()
+  await expect(page.getByRole('note', { name: 'Anulación' })).toContainText('cliente devolvióPidió: DueñoAutorizó: Dueño')
+  await page.waitForTimeout(300)
   await page.screenshot({ path: 'test-results/detalle.png' })
 
   await page.getByRole('button', { name: 'Eliminar cuenta' }).click()
@@ -443,6 +444,10 @@ test('el detalle de una cuenta cerrada dice cómo se pagó, con cuánto y el cam
   await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
   await page.getByRole('button', { name: 'Cerradas' }).click()
+  await page.getByRole('button', { name: 'Excel' }).click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar Excel' }).click()])
+  expect(file.suggestedFilename()).toMatch(/^cuentas_.*\.xlsx$/)
+  await file.saveAs('test-results/cuentas.xlsx')
   await page.getByRole('row').filter({ hasText: 'M8' }).click()
   const pago = page.getByRole('group', { name: 'Pago', exact: true })
   await expect(pago).toContainText('Pagó en Efectivo$ 5.000')
