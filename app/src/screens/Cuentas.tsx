@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type TouchEvent } from 'react'
 import { accountTotals, money } from '../logic.ts'
 import { useStore } from '../store.ts'
 import type { Account } from '../types.ts'
@@ -24,8 +24,18 @@ export default function Cuentas({ go }: { go: Go }) {
   const list = tab === 'abiertas' ? open : closed
   const total = list.reduce((x, a) => x + (isVoid(a) ? 0 : accountTotals(a, s.convenios, s.settings.taxRate).total), 0)
 
+  // deslizar con el dedo cambia de pestaña; si el gesto es más vertical que horizontal, es scroll
+  const from = useRef({ x: 0, y: 0 })
+  const onTouchStart = (e: TouchEvent) => { from.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
+  const onTouchEnd = (e: TouchEvent) => {
+    const dx = e.changedTouches[0].clientX - from.current.x, dy = e.changedTouches[0].clientY - from.current.y
+    if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return
+    e.preventDefault() // el dedo se levanta sobre una fila: que no cuente como toque
+    setTab(dx < 0 ? 'cerradas' : 'abiertas')
+  }
+
   return (
-    <div className="stack">
+    <div className="stack swipe" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div className="row spread">
         <div><h1>Cuentas</h1><p className="muted" style={{ margin: 0 }}>Seguimiento de cada cuenta: cuándo se abrió, cuándo se envió y cuándo se cerró.</p></div>
         <div className="row">

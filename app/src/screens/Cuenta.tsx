@@ -27,7 +27,8 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
   const t = accountTotals(a, s.convenios, s.settings.taxRate)
   const products = s.products.filter((p) => (q ? fold(p.name).includes(fold(q)) : p.category === cat))
   const isOpen = a.status === 'open'
-  const voided = a.status === 'void' || !!s.invoices.find((i) => i.id === a.invoiceId)?.voided
+  const invoice = s.invoices.find((i) => i.id === a.invoiceId)
+  const voided = a.status === 'void' || !!invoice?.voided
   const active = a.lines.filter((l) => l.status !== 'void')
   const inAccount = (id: string) => active.filter((l) => l.productId === id).reduce((x, l) => x + l.qty, 0)
   const canSell = (p: Product) => p.available && remaining(p) > 0
@@ -121,6 +122,19 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
             <div className="row spread"><b>Total</b><span className="kpi total">{money(t.total)}</span></div>
             <div className="row spread muted" style={{ fontSize: '.8rem' }}><span>{s.settings.taxName} {s.settings.taxRate}% incluido</span><span>{money(t.tax)}</span></div>
           </div>
+
+          {invoice && (
+            <div className="stack" style={{ gap: '.2rem' }} role="group" aria-label="Pago">
+              {invoice.payments.map((p, i) => (
+                <div key={i}>
+                  <div className="row spread"><span>Pagó en <b>{p.method}</b></span><span>{money(p.amount)}</span></div>
+                  {p.method === 'Efectivo' && (p.received === undefined
+                    ? <div className="muted" style={{ fontSize: '.85rem' }}>No se anotó con cuánto pagó</div>
+                    : <div className="row spread muted" style={{ fontSize: '.85rem' }}><span>Recibido {money(p.received)}</span><span>Cambio {money(Math.max(0, p.received - p.amount))}</span></div>)}
+                </div>
+              ))}
+            </div>
+          )}
 
           {isOpen && <>
             {t.pending > 0 && <button className="primary" onClick={() => sendOrder(a.id)}>Enviar pedido ({t.pending})</button>}
@@ -223,7 +237,10 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
     </Modal>
   )
 
-  const submit = async () => { if (await pay(accountId, payments, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } }
+  // lo recibido se guarda en el primer pago en efectivo, descontando los demás: así received − amount es el cambio de toda la venta
+  const cashAt = payments.findIndex((p) => p.method === 'Efectivo' && p.amount > 0)
+  const withCash = received < cashDue ? payments : payments.map((p, i) => (i === cashAt ? { ...p, received: received - (cashDue - p.amount) } : p))
+  const submit = async () => { if (await pay(accountId, withCash, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } }
 
   return (
     <Modal title={`Cobrar ${money(total)}`} onClose={onClose}>

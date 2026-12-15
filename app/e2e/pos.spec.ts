@@ -412,3 +412,39 @@ test('en el celular la barra trae lo esencial y el resto sale con los 3 puntos',
   await page.getByRole('button', { name: 'Salir y terminar turno' }).click()
   await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
 })
+
+test('en el celular, deslizar cambia entre cuentas abiertas y cerradas', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  await enter(page, '111111')
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+  const cdp = await page.context().newCDPSession(page)
+  const swipe = async (x1: number, y1: number, x2: number, y2: number) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] })
+    for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1 + ((x2 - x1) * i) / 5, y: y1 + ((y2 - y1) * i) / 5 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  const closed = page.getByRole('button', { name: 'Cerradas' })
+  await swipe(300, 600, 100, 610)
+  await expect(closed).toHaveAttribute('aria-pressed', 'true')
+  await swipe(200, 650, 180, 400) // subir por la lista no cambia de pestaña
+  await expect(closed).toHaveAttribute('aria-pressed', 'true')
+  await swipe(100, 600, 300, 610) // empieza sobre la tabla: no abre el detalle
+  await expect(closed).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('heading', { name: 'Cuentas' })).toBeVisible()
+})
+
+test('el detalle de una cuenta cerrada dice cómo se pagó, con cuánto y el cambio', async ({ page }) => {
+  await enter(page, '111111')
+  await openTable(page, 'M8')
+  await product(page, 'Espresso').click()
+  await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
+  await page.getByLabel('Efectivo recibido').fill('20000')
+  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+  await page.getByRole('button', { name: 'Cerradas' }).click()
+  await page.getByRole('row').filter({ hasText: 'M8' }).click()
+  const pago = page.getByRole('group', { name: 'Pago', exact: true })
+  await expect(pago).toContainText('Pagó en Efectivo$ 5.000')
+  await expect(pago).toContainText('Recibido $ 20.000Cambio $ 15.000')
+})

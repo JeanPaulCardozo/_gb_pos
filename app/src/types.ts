@@ -97,6 +97,7 @@ export interface Account {
 export interface Payment {
   method: string
   amount: number
+  received?: number // efectivo: con cuánto pagó el cliente; received − amount = cambio
 }
 
 export interface Customer {
