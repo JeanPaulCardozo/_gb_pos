@@ -551,17 +551,17 @@ test('Cuentas cerradas: ícono por tipo de pago y filtro', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 }) // celular pequeño
   expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(-10)
 
-  const filtro = page.getByRole('group', { name: 'Filtrar por tipo de pago' })
+  const filtro = page.getByLabel('Tipo de pago')
   const { data } = await api('GET', '/sync')
   const esperado = data.invoices.filter((i: { voided: boolean }) => !i.voided).flatMap((i: { payments: { method: string; amount: number }[] }) => i.payments)
     .filter((p: { method: string }) => p.method === 'Transferencia').reduce((x: number, p: { amount: number }) => x + p.amount, 0)
-  await filtro.getByRole('button', { name: 'Transferencia' }).click()
+  await filtro.selectOption('Transferencia')
   await expect(fila('B3')).toHaveCount(0)
   await expect(fila('B4')).toBeVisible()
   await expect(page.locator('.card', { hasText: 'Cobrado en Transferencia' })).toContainText(`$ ${esperado.toLocaleString('es-CO')}`)
   await fila('B4').click()
   await page.getByRole('button', { name: '← Cuentas' }).click()
-  await expect(filtro.getByRole('button', { name: 'Transferencia' })).toHaveAttribute('aria-pressed', 'true') // se conserva al volver
-  await filtro.getByRole('button', { name: 'Todos' }).click()
+  await expect(filtro).toHaveValue('Transferencia') // se conserva al volver
+  await filtro.selectOption('')
   await expect(fila('B3')).toBeVisible()
 })

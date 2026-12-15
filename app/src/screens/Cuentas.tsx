@@ -11,11 +11,10 @@ import { hhmm, minutes } from './Cuenta.tsx'
 const last: { tab: 'abiertas' | 'cerradas'; day?: string; method: string } = { tab: 'abiertas', method: '' }
 
 /** Se distinguen por forma y color: billete verde = efectivo, celular azul = transferencia, tarjeta = lo demás. */
-function PayIcon({ method, label = false }: { method: string; label?: boolean }) {
+function PayIcon({ method }: { method: string }) {
   const I = method === 'Efectivo' ? Banknote : /transfer|nequi|daviplata/i.test(method) ? Smartphone : CreditCard
   const color = I === Banknote ? 'var(--ok)' : I === Smartphone ? 'var(--pending)' : 'var(--accent-text)'
-  // con el nombre escrito al lado el ícono sobra para el lector de pantalla
-  return <I size={20} color={color} {...(label ? { 'aria-hidden': true } : { role: 'img', 'aria-label': method })}>{!label && <title>{method}</title>}</I>
+  return <I size={20} color={color} role="img" aria-label={method}><title>{method}</title></I>
 }
 
 export default function Cuentas({ go }: { go: Go }) {
@@ -61,15 +60,15 @@ export default function Cuentas({ go }: { go: Go }) {
             <button aria-pressed={tab === 'cerradas'} onClick={() => setTab('cerradas')}>Cerradas</button>
           </div>
           {tab === 'cerradas' && <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Día" />}
+          {tab === 'cerradas' && (
+            <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Tipo de pago">
+              <option value="">Todos los pagos</option>
+              {s.settings.paymentMethods.map((m) => <option key={m}>{m}</option>)}
+            </select>
+          )}
           {tab === 'cerradas' && can(user?.role, 'reportes') && <button onClick={() => setExporting(true)}><FileDown size={18} aria-hidden /> Excel</button>}
         </div>
       </div>
-
-      {tab === 'cerradas' && (
-        <div className="seg" role="group" aria-label="Filtrar por tipo de pago">
-          {['', ...s.settings.paymentMethods].map((m) => <button key={m} aria-pressed={method === m} onClick={() => setMethod(m)}>{m ? <><PayIcon method={m} label /> {m}</> : 'Todos'}</button>)}
-        </div>
-      )}
 
       <div className="grid" style={{ '--min': '170px' } as React.CSSProperties}>
         <div className="card"><div className="muted">{tab === 'abiertas' ? 'Por cobrar' : method ? `Cobrado en ${method}` : 'Cobrado'}</div><div className="kpi">{money(total)}</div></div>
