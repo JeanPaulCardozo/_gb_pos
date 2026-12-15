@@ -4,6 +4,9 @@ import type { Account, Convenio, Ingredient, Invoice, Payment, State, SubRecipe 
 export const money = (n: number) =>
   new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n)
 
+/** "cafe" encuentra "Café": en servicio nadie escribe tildes */
+export const fold = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
 /** Convierte una receta (con subrecetas anidadas) en cantidades por insumo de inventario. */

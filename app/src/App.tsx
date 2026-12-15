@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { APP_NAME, ROLE_LABEL, type Perm } from './config.ts'
+import { APP_NAME, FULL_ACCESS, ROLE_LABEL, type Perm } from './config.ts'
 import { can, logout, openCash, useStore, useUi } from './store.ts'
-import { Armchair, ChartLine, ChefHat, FileDown, FileText, Handshake, KeyRound, LogOut, Package, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
-import { PrintHost, SyncBanner, ThemeToggle, Toast } from './ui.tsx'
+import { Armchair, ChartLine, ChefHat, EllipsisVertical, FileDown, FileText, Handshake, KeyRound, LogOut, Package, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Modal, PrintHost, SyncBanner, ThemeToggle, Toast } from './ui.tsx'
 import type { User } from './types.ts'
 import Login from './screens/Login.tsx'
 import Mesas from './screens/Mesas.tsx'
@@ -33,6 +33,9 @@ const NAV: { id: string; label: string; icon: LucideIcon; perm: Perm }[] = [
   { id: 'ajustes', label: 'Ajustes', icon: Settings, perm: 'ajustes' },
 ]
 
+// En el celular solo estas van en la barra; el resto, en el botón de 3 puntos.
+const ESSENTIAL = ['mesas', 'cuentas', 'caja', 'ajustes']
+
 export type Go = (view: string, accountId?: string) => void
 
 export default function App() {
@@ -46,9 +49,11 @@ function Shell({ user }: { user: User }) {
   const s = useStore()
   const [nav, setNav] = useState<{ view: string; accountId?: string }>({ view: 'mesas' })
   const go: Go = (view, accountId) => setNav({ view, accountId })
+  const [more, setMore] = useState(false)
   const role = user.role
-  const allowed = NAV.filter((n) => (n.id === 'permisos' ? role === 'admin' : can(role, n.perm)))
+  const allowed = NAV.filter((n) => (n.id === 'permisos' ? !!role && FULL_ACCESS.includes(role) : can(role, n.perm)))
   const view = nav.view === 'cuenta' || allowed.some((n) => n.id === nav.view) ? nav.view : 'mesas'
+  const extras = allowed.filter((n) => !ESSENTIAL.includes(n.id))
   const cash = openCash()
   const openCount = s.accounts.filter((a) => a.status === 'open' && a.lines.length).length
 
@@ -57,11 +62,14 @@ function Shell({ user }: { user: User }) {
       <nav className="side" aria-label="Secciones">
         <div className="brand">{APP_NAME}</div>
         {allowed.map((n) => (
-          <button key={n.id} className={view === n.id || (n.id === 'mesas' && view === 'cuenta') ? 'active' : ''} onClick={() => go(n.id)}>
+          <button key={n.id} className={`${view === n.id || (n.id === 'mesas' && view === 'cuenta') ? 'active' : ''} ${ESSENTIAL.includes(n.id) ? '' : 'extra'}`} onClick={() => go(n.id)}>
             <n.icon className="nav-ico" size={20} aria-hidden /><span className="nav-label">{n.label}</span>
             {n.id === 'cuentas' && openCount > 0 && <span className="badge">{openCount}</span>}
           </button>
         ))}
+        <button className={`more ${extras.some((n) => n.id === view) ? 'active' : ''}`} aria-label="Más opciones" aria-haspopup="dialog" onClick={() => setMore(true)}>
+          <EllipsisVertical className="nav-ico" size={20} aria-hidden /><span className="nav-label">Más</span>
+        </button>
         <div className="who">
           <span className="avatar" aria-hidden>{user.name[0]}</span>
           <span className="who-text"><b>{user.name}</b><small>{ROLE_LABEL[role]}</small></span>
@@ -88,6 +96,17 @@ function Shell({ user }: { user: User }) {
         {view === 'convenios' && <Convenios />}
         {view === 'ajustes' && <Ajustes />}
       </main>
+      {more && (
+        <Modal title="Más opciones" onClose={() => setMore(false)}>
+          <div className="grid" style={{ '--min': '130px' } as React.CSSProperties}>
+            {extras.map((n) => <button key={n.id} aria-current={view === n.id ? 'page' : undefined} onClick={() => { go(n.id); setMore(false) }}><n.icon size={20} aria-hidden /> {n.label}</button>)}
+          </div>
+          <div className="row spread" style={{ marginTop: '1rem' }}>
+            <span>{user.name} <span className="muted">· {ROLE_LABEL[role]}</span></span>
+            <div className="row"><ThemeToggle /><button className="danger" onClick={() => logout(true)}><LogOut size={18} aria-hidden /> Salir y terminar turno</button></div>
+          </div>
+        </Modal>
+      )}
       <PrintHost />
       <Toast />
     </div>

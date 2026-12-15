@@ -128,6 +128,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   display: flex; flex-direction: column; padding: 1.2rem .8rem; gap: .15rem; overflow-y: auto; z-index: 10; }
 .side .brand { font-family: var(--font-brand); font-weight: 800; font-size: 1.75rem; line-height: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); text-shadow: var(--glow); margin: 0 .7rem 1.3rem; }
 .side button { position: relative; display: flex; justify-content: flex-start; gap: .75rem; text-align: left; background: transparent; color: var(--muted); min-height: 44px; font-weight: 500; }
+.side .more { display: none; }
 .side button.active { background: var(--accent-soft); color: var(--text); font-weight: 650; }
 .side button.active .nav-ico { color: var(--accent-text); }
 .nav-ico { flex: none; stroke-width: 1.9; }
@@ -151,14 +152,12 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
   main { padding: 1rem 1rem 1.2rem; grid-row: 1; }
   /* barra inferior tipo app */
   .side { grid-row: 2; flex-direction: row; overflow-x: auto; padding: .3rem .4rem calc(.3rem + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); gap: .1rem; }
-  .side .brand, .side .who-text, .side .dot { display: none; }
-  .side button { flex-direction: column; gap: .15rem; min-width: 66px; min-height: 54px; padding: .3rem .35rem; font-size: .7rem; justify-content: center; text-align: center; }
+  .side .brand, .side .who, .side .extra { display: none; }
+  .side .more { display: flex; }
+  .side button { flex: 1; flex-direction: column; gap: .15rem; min-width: 66px; min-height: 54px; padding: .3rem .35rem; font-size: .7rem; justify-content: center; text-align: center; }
   .side button.active { background: transparent; }
   .nav-ico { width: 24px; height: 24px; }
   .badge { position: absolute; top: 2px; right: 8px; min-width: 18px; height: 18px; font-size: .65rem; }
-  .who { margin: 0 0 0 auto; padding: 0 .2rem; background: none; gap: .1rem; flex-wrap: nowrap; }
-  .who-actions { width: auto; }
-  .avatar { width: 30px; height: 30px; font-size: .9rem; }
   h1 { font-size: 1.7rem; }
 }
 

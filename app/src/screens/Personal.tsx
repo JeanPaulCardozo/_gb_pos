@@ -19,7 +19,7 @@ export default function Personal() {
       <div className="card">
         <h3>En turno ahora</h3>
         {onShift.length ? <div className="row">{onShift.map((a) => <span key={a.id} className="pill ok">{s.users.find((u) => u.id === a.userId)?.name} · desde {new Date(a.in).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</span>)}</div>
-          : <p className="muted">Nadie ha marcado entrada. Se marca en la pantalla de ingreso → "Marcar turno".</p>}
+          : <p className="muted">Nadie está en turno. El turno empieza al entrar con el PIN y termina con Salir.</p>}
       </div>
 
       <div className="card scroll">

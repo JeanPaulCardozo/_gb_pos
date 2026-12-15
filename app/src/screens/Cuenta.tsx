@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CreditCard, Printer, X, Zap } from 'lucide-react'
-import { accountTotals, money, paid, splitEven } from '../logic.ts'
+import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, Modal, shrinkPhoto } from '../ui.tsx'
+import { AuthPrompt, CatIcon, Modal, shrinkPhoto, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
-// "cafe" encuentra "Café": en servicio nadie escribe tildes
-const fold = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 export const minutes =(from: string, to?: string) => Math.round(((to ? +new Date(to) : Date.now()) - +new Date(from)) / 60000)
 
 export default function Cuenta({ accountId, go }: { accountId: string; go: Go }) {
@@ -105,6 +103,8 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
               </div>
             ))}
           </div>
+
+          <VoidReasons accountId={a.id} />
 
           <label className="row">Convenio
             <select className="grow" value={a.convenioId ?? ''} disabled={!isOpen} onChange={(e) => setConvenio(a.id, e.target.value || undefined)}>

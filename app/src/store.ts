@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Account, CashSession, Customer, Invoice, OrderLine, Payment, Product, Role, Settings, State, StockItem, User } from './types.ts'
 import { accountTotals, explode, paid, uid } from './logic.ts'
-import { ADMIN_ONLY, DEFAULT_PERMS, ROOM_SHAPES, type Perm } from './config.ts'
+import { ADMIN_ONLY, DEFAULT_PERMS, FULL_ACCESS, ROOM_SHAPES, type Perm } from './config.ts'
 
 const API = import.meta.env.VITE_API_URL ?? '/api'
 const KEY = 'mc-pos-session'
@@ -214,7 +214,7 @@ addEventListener('online', () => drain())
 addEventListener('pagehide', () => flush())
 
 const describe = (op: Op) => {
-  const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'],
+  const kind = [[/\/pay$/, 'Cobro'], [/\/lines$/, 'Producto pedido'], [/\/send$/, 'Envío de pedido'], [/void$/, 'Anulación'], [/correct$/, 'Corrección de precio'], [/proof$/, 'Foto de comprobante'],
     [/^\/cash\/open/, 'Apertura de caja'], [/^\/cash\/close/, 'Cierre de caja'], [/^\/accounts$/, 'Cuenta nueva'],
     [/adjust$/, 'Ajuste de inventario'], [/^\/purchases/, 'Compra'], [/^\/auth\/clock/, 'Marcación de turno'], [/^\/auth\/shift/, 'Turno']] as const
   const name = known[op.userId]?.user.name ?? op.userId
@@ -310,9 +310,9 @@ export const clearPrint = () => setUi({ print: [] })
 export const rolesFor = (perm: Perm): Role[] => (state.settings.perms?.[perm] as Role[] | undefined) ?? DEFAULT_PERMS[perm]
 /** El admin siempre puede todo; los demás según lo que el admin haya dado o quitado. La API lo vuelve a revisar. */
 export const can = (role: Role | undefined, perm: Perm) =>
-  role === 'admin' || (!!role && !ADMIN_ONLY.includes(perm) && rolesFor(perm).includes(role))
+  !!role && (FULL_ACCESS.includes(role) || (!ADMIN_ONLY.includes(perm) && rolesFor(perm).includes(role)))
 export function setPerm(perm: Perm, role: Role, on: boolean) {
-  if (role === 'admin' || ADMIN_ONLY.includes(perm)) return
+  if (FULL_ACCESS.includes(role) || ADMIN_ONLY.includes(perm)) return
   const cur = rolesFor(perm)
   set((d) => { d.settings.perms = { ...d.settings.perms, [perm]: on ? [...new Set([...cur, role])] : cur.filter((r) => r !== role) } })
   send('PUT', '/settings', { perms: state.settings.perms })
@@ -529,7 +529,7 @@ export function sendOrder(accountId: string, printTickets = true) {
   send('POST', `/accounts/${accountId}/send`)
   const station = (id: string) => state.products.find((p) => p.id === id)?.station ?? 'cocina'
   const by = ui.user ? `${ui.user.name} (${ui.user.role})` : '?'
-  for (const st of printTickets ? (['cocina', 'barra'] as const) : []) {
+  for (const st of printTickets && state.settings.comandas ? (['cocina', 'barra'] as const) : []) {
     const ls = pending.filter((l) => station(l.productId) === st)
     if (!ls.length) continue
     print({
@@ -543,13 +543,13 @@ export function sendOrder(accountId: string, printTickets = true) {
 }
 
 // Las anulaciones esperan a la API: ella revisa el PIN de quien autoriza. Sin PIN = el usuario actual tiene el permiso.
-async function voidOp(path: string, reason: string, authPin: string | undefined, local: (d: State) => void) {
+async function voidOp(path: string, reason: string, authPin: string | undefined, local: (d: State) => void, extra = {}) {
   // sin conexión la API no puede revisar el PIN: debe ser de alguien con permiso que ya entró en este dispositivo
   if (!ui.online && authPin) {
     const k = await knownByPin(authPin)
     if (!k || !can(k.user.role, 'anular')) throw new Error('Sin conexión: el PIN debe ser de un admin que ya haya entrado en este dispositivo')
   }
-  await send('POST', path, { reason, authPin })
+  await send('POST', path, { reason, authPin, ...extra })
   set(local)
 }
 export const voidLine = (accountId: string, lineId: string, reason: string, authPin?: string) =>
@@ -671,6 +671,10 @@ const fmt = (n: number) => '$' + n.toLocaleString('es-CO')
 export const voidInvoice = (id: string, reason: string, authPin?: string) =>
   voidOp(`/invoices/${id}/void`, reason, authPin, (d) => { const inv = d.invoices.find((i) => i.id === id); if (inv) inv.voided = true })
 
+/** Corrige precios de una factura ya cobrada. Los totales los calcula la API y llegan con /sync. */
+export const correctInvoice = (id: string, prices: number[], amounts: number[], reason: string, authPin?: string) =>
+  voidOp(`/invoices/${id}/correct`, reason, authPin, () => {}, { prices, amounts })
+
 // ---------- caja ----------
 export async function openCashSession(base: number) {
   try { await send('POST', '/cash/open', { base }) } catch { return false }
@@ -704,9 +708,10 @@ export async function registerPurchase(supplier: string, number: string, lines: 
 /** Foto del comprobante de una transferencia. Va por la cola, después del cobro: también se guarda si se cobró sin red. */
 export function saveProof(accountId: string, image: string) { send('POST', `/accounts/${accountId}/proof`, { image }) }
 
-/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. */
-export async function proofUrl(accountId: string): Promise<string | undefined> {
+/** La foto no viaja en la sincronización (pesa): se pide solo cuando alguien la abre en Facturación. null = la venta no tiene foto. */
+export async function proofUrl(accountId: string): Promise<string | null | undefined> {
   const res = await fetch(`${API}/accounts/${accountId}/proof`, { headers: { Authorization: `Bearer ${ui.token}` } }).catch(() => undefined)
-  if (!res?.ok) return toast(res?.status === 404 ? 'Esta venta no tiene foto del comprobante' : 'No se pudo abrir la foto', 'error'), undefined
+  if (res?.status === 404) return null
+  if (!res?.ok) return toast('No se pudo abrir la foto', 'error'), undefined
   return URL.createObjectURL(await res.blob())
 }

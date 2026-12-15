@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ClipboardPaste, Delete, Moon, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
-import { can, clearPrint, dismissFailed, getState, toast, useUi, type Ticket } from './store.ts'
+import { can, clearPrint, dismissFailed, getState, toast, useStore, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
 
 /** sticky: no se cierra tocando afuera ni con Escape (ej. un PIN que solo se muestra una vez). */
@@ -77,7 +77,8 @@ export function Keypad({ value, onChange, max = 6, onDone }: { value: string; on
 }
 
 /** Pide PIN de alguien con permiso de anulación y un motivo. Si el usuario actual ya puede, solo pide motivo. La API revisa el PIN. */
-export function AuthPrompt({ title, onClose, onOk }: { title: string; onClose: () => void; onOk: (reason: string, authPin?: string) => Promise<unknown> }) {
+/** action y children: para autorizar algo distinto de anular (ej. corregir precios) con sus propios campos. */
+export function AuthPrompt({ title, action = 'Anular', children, onClose, onOk }: { title: string; action?: string; children?: ReactNode; onClose: () => void; onOk: (reason: string, authPin?: string) => Promise<unknown> }) {
   const { user } = useUi()
   const [reason, setReason] = useState('')
   const [pin, setPin] = useState('')
@@ -91,8 +92,9 @@ export function AuthPrompt({ title, onClose, onOk }: { title: string; onClose: (
   return (
     <Modal title={title} onClose={onClose}>
       <div className="stack">
-        <label className="stack">Motivo<input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej. error de digitación" /></label>
-        {self ? <button className="danger" onClick={() => submit()}>Anular</button> : <>
+        {children}
+        <label className="stack">Motivo<input autoFocus={!children} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej. error de digitación" /></label>
+        {self ? <button className={children ? 'primary' : 'danger'} onClick={() => submit()}>{action}</button> : <>
           <p className="muted">Requiere autorización de un administrador.</p>
           <Keypad value={pin} onChange={setPin} onDone={submit} />
         </>}
@@ -100,6 +102,17 @@ export function AuthPrompt({ title, onClose, onOk }: { title: string; onClose: (
       </div>
     </Modal>
   )
+}
+
+/** Qué se anuló en una cuenta (productos, la cuenta o su factura), por qué, quién lo pidió y quién lo autorizó. */
+export function VoidReasons({ accountId }: { accountId: string }) {
+  const { voids, users } = useStore()
+  const name = (id: string) => users.find((u) => u.id === id)?.name ?? '–'
+  return voids.filter((v) => v.accountId === accountId).map((v) => (
+    <div key={v.id} className="muted" style={{ fontSize: '.85rem' }}>
+      {v.detail} anulado: <b>{v.reason}</b><br />Pidió {name(v.requestedBy)} · autorizó {name(v.by)} · {new Date(v.at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
+    </div>
+  ))
 }
 
 export function TicketView({ t }: { t: Ticket }) {

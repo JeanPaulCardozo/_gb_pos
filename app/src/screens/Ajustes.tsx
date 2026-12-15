@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { uid } from '../logic.ts'
 import { getState, resetPerms, rolesFor, setPerm, toast, updateSettings, upsert, useStore } from '../store.ts'
-import { ADMIN_ONLY, DEFAULT_PERMS, PERM_LABEL, ROLE_LABEL, type Perm } from '../config.ts'
+import { ADMIN_ONLY, DEFAULT_PERMS, FULL_ACCESS, PERM_LABEL, ROLE_LABEL, type Perm } from '../config.ts'
 import { Lock } from 'lucide-react'
 import type { Role } from '../types.ts'
 import type { Settings } from '../types.ts'
@@ -30,8 +30,8 @@ export function Permisos() {
                 <td>{PERM_LABEL[p]} {locked && <span className="pill gold"><Lock size={11} /> solo admin</span>}</td>
                 {ROLES.map((r) => (
                   <td key={r} style={{ textAlign: 'center' }}>
-                    <label className="switch" title={r === 'admin' ? 'El admin siempre tiene todos los permisos' : ''}>
-                      <input type="checkbox" checked={r === 'admin' || (!locked && roles.includes(r))} disabled={r === 'admin' || locked} onChange={(e) => setPerm(p, r, e.target.checked)} aria-label={`${PERM_LABEL[p]}: ${ROLE_LABEL[r]}`} />
+                    <label className="switch" title={FULL_ACCESS.includes(r) ? 'Este rol siempre tiene todos los permisos' : ''}>
+                      <input type="checkbox" checked={FULL_ACCESS.includes(r) || (!locked && roles.includes(r))} disabled={FULL_ACCESS.includes(r) || locked} onChange={(e) => setPerm(p, r, e.target.checked)} aria-label={`${PERM_LABEL[p]}: ${ROLE_LABEL[r]}`} />
                       <span />
                     </label>
                   </td>
@@ -110,6 +110,7 @@ export function Ajustes() {
       <MenuQr />
       <div className="card stack">
         <h3>Impresión</h3>
+        <label className="row"><input type="checkbox" checked={settings.comandas} onChange={(e) => updateSettings({ comandas: e.target.checked })} /> Crear comanda al enviar el pedido (apagado: el pedido se envía, la cuenta sigue abierta y no sale nada que cerrar)</label>
         <label className="row"><input type="checkbox" checked={settings.autoPrint} onChange={(e) => updateSettings({ autoPrint: e.target.checked })} /> Abrir el diálogo de impresión automáticamente (comandas, facturas y cierres)</label>
       </div>
       <div className="card stack">

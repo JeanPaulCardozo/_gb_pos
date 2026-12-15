@@ -29,9 +29,11 @@ test('con la caja cerrada no se abren cuentas: el salón avisa y lleva a abrirla
 })
 
 async function enter(page: Page, pin: string) {
-  await page.goto('/')
-  await page.keyboard.type(pin) // el teclado de PIN escucha las teclas
-  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+  await expect(async () => {
+    await page.goto('/')
+    await page.keyboard.type(pin) // el teclado de PIN escucha las teclas
+    await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+  }).toPass({ timeout: 80_000, intervals: [10_000] }) // las pruebas entran seguido y la API limita los ingresos por minuto
 }
 
 const openTable = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^Mesa ${name},`) }).click()
@@ -316,4 +318,82 @@ test('menú del QR: carrusel por categoría con dibujo, nombre y precio, sin ent
   await page.getByRole('navigation', { name: 'Categorías' }).getByRole('button', { name: 'Postres' }).click()
   await expect(page.getByRole('region', { name: 'Postres' })).toBeInViewport()
   await expect(page.getByRole('navigation', { name: 'Secciones' })).toHaveCount(0) // el cliente no ve el POS
+})
+
+test('factura ya cobrada: se corrige el precio, se sube el comprobante después y se ve el motivo de la anulación', async ({ page }) => {
+  await api('POST', '/accounts', { id: 'fix1', tableId: 'm4' })
+  await api('POST', '/accounts/fix1/lines', { id: 'fix1l', productId: 'espresso' })
+  await api('POST', '/accounts/fix1/send')
+  const { number } = await api('POST', '/accounts/fix1/pay', { payments: [{ method: 'Transferencia', amount: 5000 }] })
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Facturación' }).click()
+  const row = page.getByRole('row').filter({ hasText: number })
+
+  await row.getByRole('button', { name: 'Corregir precio' }).click()
+  const form = page.getByRole('dialog', { name: `Corregir precio · ${number}` })
+  await form.getByLabel('1 × Espresso').fill('7000')
+  await form.getByLabel('Motivo').fill('precio viejo')
+  await form.getByRole('button', { name: 'Guardar corrección' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(row).toContainText('$ 7.000')
+  await expect(row).toContainText('antes $ 5.000: precio viejo')
+
+  await row.getByRole('button', { name: 'Comprobante' }).click()
+  const proof = page.getByRole('dialog', { name: 'Comprobante de la transferencia' })
+  await proof.getByLabel('Subir comprobante').setInputFiles('e2e/fixtures/comprobante.jpg')
+  await expect(proof.getByRole('img', { name: 'Comprobante de la transferencia' })).toBeVisible()
+  await proof.getByRole('button', { name: 'Cerrar' }).click()
+  await page.reload()
+  await page.getByRole('button', { name: 'Facturación' }).click()
+  await row.getByRole('button', { name: 'Comprobante' }).click()
+  await expect(proof.getByRole('img', { name: 'Comprobante de la transferencia' })).toBeVisible() // quedó guardada en la API
+  await proof.getByRole('button', { name: 'Cerrar' }).click()
+
+  await row.getByRole('button', { name: 'Anular' }).click()
+  await page.getByLabel('Motivo').fill('cliente devolvió')
+  await page.getByRole('dialog').getByRole('button', { name: 'Anular' }).click()
+  await expect(row).toContainText('cliente devolvió')
+  await page.getByRole('button', { name: 'Cuentas' }).click()
+  await page.getByRole('button', { name: 'Cerradas' }).click()
+  await expect(page.getByText('cliente devolvió')).toBeVisible()
+})
+
+test('buscar en menú e inventario filtra sin importar tildes', async ({ page }) => {
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Menú y recetas' }).click()
+  await page.getByLabel('Buscar en el menú').fill('jamon')
+  await expect(page.getByRole('row', { name: /Croissant jamón/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /Brownie/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Inventario' }).click()
+  await page.getByLabel('Buscar en el inventario').fill('cafe')
+  await expect(page.getByRole('row', { name: /Café/ }).first()).toBeVisible()
+  await page.getByLabel('Buscar en el inventario').fill('zzz')
+  await expect(page.getByText('Ningún insumo coincide')).toBeVisible()
+})
+
+test('sin comandas: enviar no abre nada y la cuenta sigue abierta para pedir más', async ({ page }) => {
+  await api('PUT', '/settings', { comandas: false })
+  await enter(page, '111111')
+  await openTable(page, 'M7')
+  await product(page, 'Espresso').click()
+  await page.getByRole('button', { name: /^Enviar pedido/ }).click()
+  await expect(page.getByRole('status')).toHaveText('Pedido enviado')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await product(page, 'Espresso').click() // sigue en la misma cuenta
+  await expect(page.getByRole('button', { name: /^Enviar pedido/ })).toBeVisible()
+  await api('PUT', '/settings', { comandas: true })
+})
+
+test('en el celular la barra trae lo esencial y el resto sale con los 3 puntos', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, '111111')
+  const bar = page.getByRole('navigation', { name: 'Secciones' })
+  await expect(bar.getByRole('button')).toHaveText(['Salón', /^Cuentas/, 'Caja', 'Ajustes', 'Más'])
+  await bar.getByRole('button', { name: 'Más opciones' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Inventario' }).click()
+  await expect(page.getByRole('heading', { name: 'Inventario' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Más opciones' }).click()
+  await page.getByRole('button', { name: 'Salir y terminar turno' }).click()
+  await expect(page.getByText('¿Cuál es la contraseña?')).toBeVisible()
 })

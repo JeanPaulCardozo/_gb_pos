@@ -21,7 +21,7 @@ export function MenuArt({ name }: { name: string }) {
     /espresso|americano|latte|capuchino|café/.test(n) ? <Cup c={c} big={!/espresso/.test(n)} foam={/latte|capuchino/.test(n)} /> :
     /crispeta/.test(n) ? <Popcorn /> :
     /paleta/.test(n) ? <Popsicle c={/agua/.test(n) ? '#ff5f7e' : c} /> :
-    /helado/.test(n) ? <IceCream c={c} scoops={/2 bolas/.test(n) ? 2 : 1} dots={/cookies/.test(n)} /> :
+    /helado/.test(n) ? <IceCream c={c} scoops={/2 bolas|combinado/.test(n) ? 2 : 1} dots={/cookies/.test(n)} mixed={/combinado/.test(n)} /> :
     /topping|chips/.test(n) ? <Chips c={/blanco/.test(n) ? '#f3ead8' : c} /> :
     /red bull/.test(n) ? <Can c={c} /> :
     <Bottle c={c} glass={/vidrio|bretaña|soda/.test(n)} water={/agua|bretaña/.test(n)} />
@@ -102,14 +102,15 @@ function Popsicle({ c }: { c: string }) {
   </g>
 }
 
-function IceCream({ c, scoops, dots }: { c: string; scoops: number; dots: boolean }) {
+/** mixed: la primera bola es de vainilla, sin puntos. */
+function IceCream({ c, scoops, dots, mixed }: { c: string; scoops: number; dots: boolean; mixed: boolean }) {
   const balls = scoops === 2 ? [[48, 62], [72, 62]] : [[60, 58]]
   return <g>
     <ellipse cx="60" cy="131" rx="28" ry="5" fill="#000" opacity=".25" />
     {balls.map(([x, y], i) => <g key={i}>
-      <circle cx={x} cy={y} r="22" fill={c} />
-      <path d={`M${x - 22} ${y + 4}c6 8 12 0 18 6s10-4 14 2 8-2 12-6`} fill={c} />
-      {dots && [[-8, -6], [6, -10], [10, 4], [-4, 8], [-12, 2]].map(([dx, dy], j) => <circle key={j} cx={x + dx} cy={y + dy} r="2.6" fill="#3b2416" />)}
+      <circle cx={x} cy={y} r="22" fill={mixed && i === 0 ? flavorColor('vainilla') : c} />
+      <path d={`M${x - 22} ${y + 4}c6 8 12 0 18 6s10-4 14 2 8-2 12-6`} fill={mixed && i === 0 ? flavorColor('vainilla') : c} />
+      {dots && !(mixed && i === 0) && [[-8, -6], [6, -10], [10, 4], [-4, 8], [-12, 2]].map(([dx, dy], j) => <circle key={j} cx={x + dx} cy={y + dy} r="2.6" fill="#3b2416" />)}
       <circle cx={x - 8} cy={y - 9} r="5" fill="#fff" opacity=".5" />
     </g>)}
     <path d="M30 78h60l-8 48H38z" fill="#fff" />

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { accountTotals, money } from '../logic.ts'
 import { can, useStore, useUi } from '../store.ts'
 import type { Go } from '../App.tsx'
+import { VoidReasons } from '../ui.tsx'
 import { hhmm, minutes } from './Cuenta.tsx'
 
 export default function Cuentas({ go }: { go: Go }) {
@@ -51,6 +52,7 @@ export default function Cuentas({ go }: { go: Go }) {
                     {a.status === 'open' && (t.pending ? <span className="pill warn">{t.pending} sin enviar</span> : <span className="pill gold">abierta</span>)}
                     {a.status === 'paid' && <span className="pill ok">pagada</span>}
                     {a.status === 'void' && <span className="pill bad">anulada</span>}
+                    <VoidReasons accountId={a.id} />
                   </td>
                   <td>{hhmm(a.openedAt)} <span className="muted">· {name(a.openedBy)}</span></td>
                   <td>{hhmm(lastSent)}</td>

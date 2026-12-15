@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { money, recipeCost, uid } from '../logic.ts'
+import { fold, money, recipeCost, uid } from '../logic.ts'
 import { can, remaining, remove, setCount, toggleAvailable, upsert, useStore, useUi } from '../store.ts'
 import type { Ingredient, Product, SubRecipe } from '../types.ts'
 import { Modal } from '../ui.tsx'
@@ -11,6 +11,8 @@ export default function Menu() {
   const [tab, setTab] = useState<'productos' | 'subrecetas'>('productos')
   const [editP, setEditP] = useState<Product>()
   const [editS, setEditS] = useState<SubRecipe>()
+  const [q, setQ] = useState('')
+  const match = (name: string) => fold(name).includes(fold(q.trim()))
   const admin = can(user?.role, 'menu.editar')
   const canBlock = can(user?.role, 'menu.bloquear')
   const canCount = can(user?.role, 'menu.conteo')
@@ -25,10 +27,12 @@ export default function Menu() {
         </div>
       </div>
 
+      <input type="search" placeholder={tab === 'productos' ? 'Buscar producto…' : 'Buscar subreceta…'} aria-label="Buscar en el menú" value={q} onChange={(e) => setQ(e.target.value)} />
+
       {tab === 'productos' && <>
         {admin && <button style={{ justifySelf: 'start' }} onClick={() => setEditP({ id: uid(), name: '', category: s.settings.categories[0], price: 0, station: 'barra', available: true, recipe: [] })}>+ Nuevo producto</button>}
         {s.settings.categories.map((cat) => {
-          const list = s.products.filter((p) => p.category === cat)
+          const list = s.products.filter((p) => p.category === cat && match(p.name))
           if (!list.length) return null
           return (
             <div key={cat} className="card scroll">
@@ -56,13 +60,14 @@ export default function Menu() {
             </div>
           )
         })}
+        {q && !s.products.some((p) => match(p.name)) && <p className="muted">Ningún producto coincide con "{q}".</p>}
       </>}
 
       {tab === 'subrecetas' && <>
         <p className="muted">Preparaciones base que se usan dentro de otras recetas (shot de espresso, jarabes, salsas…). Rinden 1 porción.</p>
         {admin && <button style={{ justifySelf: 'start' }} onClick={() => setEditS({ id: uid(), name: '', ingredients: [] })}>+ Nueva subreceta</button>}
         <div className="grid">
-          {s.subRecipes.map((r) => (
+          {s.subRecipes.filter((r) => match(r.name)).map((r) => (
             <div key={r.id} className="card stack">
               <div className="row spread"><b>{r.name}</b><span>{money(recipeCost(r.ingredients, s))}</span></div>
               <RecipeList items={r.ingredients} />

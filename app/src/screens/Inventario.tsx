@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { money, uid } from '../logic.ts'
+import { fold, money, uid } from '../logic.ts'
 import { can, adjustStock, upsert, useStore, useUi } from '../store.ts'
 import type { StockItem, Unit } from '../types.ts'
 import { Modal } from '../ui.tsx'
@@ -12,6 +12,8 @@ export default function Inventario() {
   const [steps, setSteps] = useState<Record<string, number>>({})
   const canAdjust = can(user?.role, 'inventario.ajustar')
   const admin = can(user?.role, 'compras')
+  const [q, setQ] = useState('')
+  const match = (text = '') => fold(text).includes(fold(q.trim()))
   const low = s.stock.filter((i) => i.qty <= i.minQty)
 
   return (
@@ -25,13 +27,15 @@ export default function Inventario() {
       </div>
       {low.length > 0 && <div className="alert"><strong>Stock bajo:</strong> {low.map((i) => i.name).join(', ')}</div>}
 
+      <input type="search" placeholder={tab === 'insumos' ? 'Buscar insumo…' : 'Buscar por insumo o detalle…'} aria-label="Buscar en el inventario" value={q} onChange={(e) => setQ(e.target.value)} />
+
       {tab === 'insumos' && (
         <div className="card scroll">
           {admin && <button className="sm" onClick={() => setEdit({ id: uid(), name: '', unit: 'und', qty: 0, minQty: 0, cost: 0 })}>+ Nuevo insumo</button>}
           <table>
             <thead><tr><th>Insumo</th><th className="num">Cantidad</th><th className="num">Mínimo</th><th className="num">Costo unit.</th><th className="num">Valor</th>{canAdjust && <th>Ajustar</th>}<th /></tr></thead>
             <tbody>
-              {s.stock.map((i) => {
+              {s.stock.filter((i) => match(i.name)).map((i) => {
                 const step = steps[i.id] ?? (i.unit === 'und' ? 1 : 100)
                 return (
                   <tr key={i.id}>
@@ -51,6 +55,7 @@ export default function Inventario() {
               })}
             </tbody>
           </table>
+          {q && !s.stock.some((i) => match(i.name)) && <p className="muted">Ningún insumo coincide con "{q}".</p>}
         </div>
       )}
 
@@ -59,7 +64,7 @@ export default function Inventario() {
           <table>
             <thead><tr><th>Fecha</th><th>Insumo</th><th>Tipo</th><th className="num">Cantidad</th><th>Detalle</th><th>Usuario</th></tr></thead>
             <tbody>
-              {[...s.movements].reverse().slice(0, 200).map((m) => {
+              {s.movements.filter((m) => match(s.stock.find((x) => x.id === m.itemId)?.name) || match(m.note)).reverse().slice(0, 200).map((m) => {
                 const it = s.stock.find((x) => x.id === m.itemId)
                 return <tr key={m.id}><td>{new Date(m.at).toLocaleString('es-CO')}</td><td>{it?.name}</td><td>{m.reason}</td><td className={`num ${m.delta < 0 ? 'neon' : ''}`}>{+m.delta.toFixed(2)} {it?.unit}</td><td className="muted">{m.note}</td><td>{s.users.find((u) => u.id === m.by)?.name}</td></tr>
               })}

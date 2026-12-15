@@ -5,12 +5,16 @@ import type { Role, Room } from './types.ts'
 export const APP_NAME = 'Maldita Conducta'
 
 export const ROLE_LABEL: Record<Role, string> = {
+  developer: 'Developer',
   admin: 'Admin / dueño',
   lider: 'Líder',
   barra: 'Barra',
   cajero: 'Cajero',
   mesero: 'Mesero',
 }
+
+/** Roles que siempre pueden todo. */
+export const FULL_ACCESS: Role[] = ['admin', 'developer']
 
 const ALL: Role[] = ['admin', 'lider', 'barra', 'cajero', 'mesero']
 

@@ -1,7 +1,7 @@
 // Contrato de datos del POS. El backend debería exponer estas mismas entidades.
 // Dinero: pesos colombianos enteros (COP). Fechas: ISO string.
 
-export type Role = 'admin' | 'lider' | 'barra' | 'cajero' | 'mesero'
+export type Role = 'developer' | 'admin' | 'lider' | 'barra' | 'cajero' | 'mesero'
 
 export interface User {
   id: string
@@ -125,6 +125,7 @@ export interface Invoice {
   cufe: string // simulado hasta integrar el proveedor tecnológico DIAN
   emailStatus: 'n/a' | 'simulado'
   voided?: boolean
+  corrections?: { at: string; by: string; requestedBy: string; reason: string; total: number; prices: number[] }[] // lo que decía antes de cada corrección de precios
 }
 
 export interface CashSession {
@@ -188,6 +189,7 @@ export interface Settings {
   categories: string[]
   paymentMethods: string[]
   autoPrint: boolean
+  comandas: boolean // false: enviar el pedido no abre ni imprime comanda
   nequi: string // se muestran al cobrar por transferencia
   breB: string
   perms?: Partial<Record<string, Role[]>> // permisos editados por el admin; lo que falte usa DEFAULT_PERMS
