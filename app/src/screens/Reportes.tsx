@@ -34,6 +34,8 @@ const before = { día: 'el día anterior', semana: 'la semana anterior', mes: 'e
 const WEEK = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
 const pct = (cur: number, prev: number) => (prev ? Math.round(((cur - prev) / prev) * 100) : null)
 const DAY_MS = 864e5
+// las ventas cargadas del Excel (ANT-…) tienen la hora inventada: cuentan en todo menos en los análisis por hora
+const timed = (i: Invoice) => !i.number.startsWith('ANT-')
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 // en el celular se ve una sección a la vez; en el computador todas
 const SECTIONS = [['resumen', 'Resumen'], ['tendencia', 'Tendencia'], ['productos', 'Productos'], ['menu', 'Menú'], ['horarios', 'Horarios'], ['operacion', 'Operación']] as const
@@ -97,7 +99,7 @@ export default function Reportes() {
     for (const i of invoices) for (const k of [key(i)].flat()) out[k] = (out[k] ?? 0) + val(i)
     return out
   }
-  const byHour = Object.entries(group((i) => `${String(new Date(i.at).getHours()).padStart(2, '0')}:00`)).sort()
+  const byHour = Object.entries(group((i) => (timed(i) ? `${String(new Date(i.at).getHours()).padStart(2, '0')}:00` : []))).sort()
   const byMethod: Record<string, number> = {}
   for (const i of invoices) for (const p of i.payments) byMethod[p.method] = (byMethod[p.method] ?? 0) + p.amount
   const waiterOf = (accountId: string) => s.users.find((u) => u.id === s.accounts.find((a) => a.id === accountId)?.openedBy)?.name ?? '–'
@@ -118,8 +120,9 @@ export default function Reportes() {
     }
     return out
   }
-  const inside = buckets(invoices, start, (i) => i.total)
-  const insidePrev = buckets(valid.filter((i) => between(prevStart, start)(i.at)), prevStart, (i) => i.total)
+  const hourly = (l: Invoice[]) => (scale === 'día' ? l.filter(timed) : l)
+  const inside = buckets(hourly(invoices), start, (i) => i.total)
+  const insidePrev = buckets(hourly(valid.filter((i) => between(prevStart, start)(i.at))), prevStart, (i) => i.total)
   const days = scale === 'mes' ? new Date(end.getTime() - 1).getDate() : 0
   let keys = scale === 'día' ? inside.map((_, h) => `${h}h`) : scale === 'semana' ? WEEK : inside.slice(0, days).map((_, d) => String(d + 1))
   let from = 0, to = keys.length
@@ -163,7 +166,7 @@ export default function Reportes() {
 
   // ---------- a mediano y largo plazo: con todo el historial cargado (hasta ~2 meses) ----------
   const histFrom = new Date(Date.now() - 56 * DAY_MS) // 8 semanas
-  const recent = valid.filter((i) => new Date(i.at) >= histFrom)
+  const recent = valid.filter((i) => timed(i) && new Date(i.at) >= histFrom)
   // mapa de calor: promedio por día de la semana y hora, sobre los días que hubo ventas
   const heat = WEEK.map(() => HOURS.map(() => 0))
   const openDays = WEEK.map(() => new Set<string>())
