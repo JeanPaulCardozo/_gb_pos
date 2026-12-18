@@ -174,7 +174,10 @@ export default function Reportes() {
   const heatAvg = heat.map((row, w) => row.map((v) => (openDays[w].size ? v / openDays[w].size : 0)))
   const usedHours = HOURS.filter((h) => heatAvg.some((row) => row[h]))
   const heatMax = Math.max(1, ...heatAvg.flat())
-  const perWeekday = WEEK.map((d, w) => [d, openDays[w].size ? Math.round(heat[w].reduce((a, b) => a + b, 0) / openDays[w].size) : 0] as [string, number])
+  // el día de las ventas cargadas del Excel sí es real: entran al promedio por día de la semana
+  const dayTotals = WEEK.map(() => 0), dayDates = WEEK.map(() => new Set<string>())
+  for (const i of valid) { const t = new Date(i.at); if (t < histFrom) continue; const w = (t.getDay() + 6) % 7; dayTotals[w] += i.total; dayDates[w].add(t.toDateString()) }
+  const perWeekday = WEEK.map((d, w) => [d, dayDates[w].size ? Math.round(dayTotals[w] / dayDates[w].size) : 0] as [string, number])
   const byH = HOURS.map((h) => recent.filter((i) => new Date(i.at).getHours() === h).reduce((x, i) => x + i.total, 0))
   const recentTotal = byH.reduce((a, b) => a + b, 0)
   const peak = HOURS.slice(0, 23).reduce((best, h) => (byH[h] + byH[h + 1] > byH[best] + byH[best + 1] ? h : best), 0)
