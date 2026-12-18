@@ -570,6 +570,12 @@ test('Cuentas cerradas: ícono por tipo de pago y filtro', async ({ page }) => {
 })
 
 test('Reportes por día, semana y mes, con el producto ganador', async ({ page }) => {
+  // un producto de nombre largo no debe ensanchar la sección en el celular
+  await api('PUT', '/products/largo', { id: 'largo', name: 'Helado combinado (vainilla + cookies & cream) con topping de chocolate', category: 'Postres', price: 7000, station: 'barra', available: true, recipe: [] })
+  await api('POST', '/accounts', { id: 'rep-largo', tableId: 'b3' })
+  await api('POST', '/accounts/rep-largo/lines', { id: 'rep-largo-1', productId: 'largo' })
+  await api('POST', '/accounts/rep-largo/send')
+  await api('POST', '/accounts/rep-largo/pay', { payments: [{ method: 'Efectivo', amount: 7000 }] })
   await enter(page, '111111')
   await page.getByRole('button', { name: 'Reportes' }).click()
   await expect(page.getByRole('heading', { level: 2 })).toContainText('Semana del')
@@ -594,10 +600,24 @@ test('Reportes por día, semana y mes, con el producto ganador', async ({ page }
   const tabs = page.getByRole('navigation', { name: 'Secciones del reporte' })
   await expect(page.getByRole('region', { name: 'Horarios' })).toBeHidden() // en el celular, una sección a la vez
   await page.screenshot({ path: 'test-results/reportes-celular-resumen.png', fullPage: true })
+  // el contenido de la sección no pasa del borde derecho (las tablas largas se deslizan dentro de su tarjeta)
+  const overflow = () => page.evaluate(() => Math.max(...[...document.querySelectorAll('.reportes > *, .rep-sec.on > *, .rep-sec.on .card, .rep-sec.on select')]
+    .map((e) => e.getBoundingClientRect().right)) - window.innerWidth)
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const sec of ['Resumen', 'Tendencia', 'Productos', 'Menú', 'Horarios', 'Operación']) {
+      await tabs.getByRole('button', { name: sec }).click()
+      expect(await overflow(), `${sec} a ${width}px`).toBeLessThanOrEqual(0)
+    }
+  }
+  await tabs.getByRole('button', { name: 'Productos' }).click()
+  await page.getByLabel('Producto a revisar').selectOption('largo')
+  expect(await overflow()).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: 'test-results/reportes-celular-320-productos.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
   for (const sec of ['Tendencia', 'Productos', 'Menú', 'Horarios']) {
     await tabs.getByRole('button', { name: sec }).click()
     await expect(page.getByRole('region', { name: sec })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390) // nada se sale de la pantalla
     await page.screenshot({ path: `test-results/reportes-celular-${sec}.png`, fullPage: true })
   }
 })
