@@ -105,6 +105,9 @@ test('anular lo enviado pide el PIN de un admin', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Anular', exact: true }).click()
   const prompt = page.getByRole('dialog', { name: 'Anular producto' })
+  for (const k of '111111') await prompt.locator('.keypad').getByRole('button', { name: k, exact: true }).click() // sin motivo
+  await expect(page.getByRole('status')).toHaveText('Escribe el motivo de la anulación')
+  await expect(prompt.getByRole('alert')).toHaveText('Escribe el motivo antes del PIN')
   await prompt.getByLabel('Motivo').fill('error de digitación')
   for (const k of pins.mateo) await prompt.locator('.keypad').getByRole('button', { name: k, exact: true }).click()
   await expect(prompt.getByText('PIN sin permiso de anulación')).toBeVisible()
@@ -564,4 +567,52 @@ test('Cuentas cerradas: ícono por tipo de pago y filtro', async ({ page }) => {
   await expect(filtro).toHaveValue('Transferencia') // se conserva al volver
   await filtro.selectOption('')
   await expect(fila('B3')).toBeVisible()
+})
+
+test('Reportes por día, semana y mes, con el producto ganador', async ({ page }) => {
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Reportes' }).click()
+  await expect(page.getByRole('heading', { level: 2 })).toContainText('Semana del')
+  await expect(page.getByText(/Ganador: /)).toBeVisible()
+  const elegido = await page.getByLabel('Producto a revisar').inputValue()
+  expect(elegido).not.toBe('') // por defecto el ganador
+  await expect(page.locator('.kpis .card', { hasText: 'Puesto' })).toContainText('#1 de')
+  await expect(page.getByRole('region', { name: 'Menú' }).locator('.pill', { hasText: /Estrella|Caballo|Enigma|Perro/ }).first()).toBeVisible()
+  await expect(page.getByText('Claves para decidir')).toBeVisible()
+  await page.screenshot({ path: 'test-results/reportes-semana.png', fullPage: true })
+  const escala = page.getByRole('group', { name: 'Escala' })
+  await escala.getByRole('button', { name: 'Mes' }).click()
+  await expect(page.getByRole('heading', { level: 2 })).toContainText(String(new Date().getFullYear()))
+  await escala.getByRole('button', { name: 'Día' }).click()
+  await expect(page.getByText('Ventas por hora')).toBeVisible()
+  await page.getByRole('button', { name: 'Periodo anterior' }).click()
+  await expect(page.getByRole('button', { name: 'Ir a hoy' })).toBeVisible()
+  await page.getByRole('button', { name: 'Ir a hoy' }).click()
+  await expect(page.locator('.pill', { hasText: 'en curso' })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await escala.getByRole('button', { name: 'Semana' }).click()
+  const tabs = page.getByRole('navigation', { name: 'Secciones del reporte' })
+  await expect(page.getByRole('region', { name: 'Horarios' })).toBeHidden() // en el celular, una sección a la vez
+  await page.screenshot({ path: 'test-results/reportes-celular-resumen.png', fullPage: true })
+  for (const sec of ['Tendencia', 'Productos', 'Menú', 'Horarios']) {
+    await tabs.getByRole('button', { name: sec }).click()
+    await expect(page.getByRole('region', { name: sec })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390) // nada se sale de la pantalla
+    await page.screenshot({ path: `test-results/reportes-celular-${sec}.png`, fullPage: true })
+  }
+})
+
+// al final: cierra la caja que usan las demás pruebas y la deja reabierta
+test('una caja por día: cerrada no se abre otra, un admin la reabre', async ({ page }) => {
+  const { data } = await api('GET', '/sync')
+  for (const a of data.accounts.filter((x: { status: string; lines: unknown[] }) => x.status === 'open' && x.lines.length)) await api('POST', `/accounts/${a.id}/void`, { reason: 'limpieza de la prueba' })
+  await api('POST', '/cash/close', { countedCash: 0 })
+  expect((await api('POST', '/cash/open', { base: 1000 })).message).toContain('mismo día')
+  await enter(page, '111111')
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Caja' }).click()
+  await expect(page.getByRole('alert')).toContainText('No se puede abrir otra caja hoy')
+  await page.screenshot({ path: 'test-results/caja-cerrada.png' })
+  await page.getByRole('button', { name: 'Reabrir la caja de hoy' }).click()
+  await expect(page.getByRole('status')).toHaveText('Caja de hoy reabierta')
+  await expect(page.getByRole('heading', { name: 'Caja', level: 1 })).toBeVisible()
 })

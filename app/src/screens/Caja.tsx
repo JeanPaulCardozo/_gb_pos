@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { cashSummary, money } from '../logic.ts'
-import { closeCashSession, openCash, openCashSession, print, useStore, useUi } from '../store.ts'
+import { can, closeCashSession, openCash, openCashSession, print, reopenCashSession, toast, useStore, useUi } from '../store.ts'
 import { Modal } from '../ui.tsx'
 
 export default function Caja() {
@@ -16,12 +16,30 @@ export default function Caja() {
 
   const history = [...s.cashSessions].filter((c) => c.closedAt).reverse().slice(0, 15)
 
+  // una caja por día: la de hoy, si ya se cerró, se reabre; nunca se abre otra
+  const todays = [...s.cashSessions].reverse().find((c) => new Date(c.openedAt).toDateString() === new Date().toDateString())
+  const tryOpen = () => todays ? toast('Hoy ya se abrió y cerró la caja: no se puede abrir otra el mismo día', 'error') : openCashSession(Math.round(+base))
+
+  if (!cash && todays) return (
+    <div className="stack" style={{ maxWidth: 800 }}>
+      <h1>Caja cerrada</h1>
+      <div className="alert danger stack" role="alert">
+        <strong><TriangleAlert size={20} style={{ verticalAlign: '-3px' }} /> No se puede abrir otra caja hoy</strong>
+        <span>La caja de hoy se abrió a las {new Date(todays.openedAt).toLocaleTimeString('es-CO', { timeStyle: 'short' })} con {money(todays.base)} y ya se cerró. Solo se permite una caja por día.</span>
+        {can(user?.role, 'ajustes')
+          ? <><span>Si se cerró por error, reábrela: conserva su base y sus ventas.</span><button className="primary" style={{ justifySelf: 'start' }} onClick={reopenCashSession}>Reabrir la caja de hoy</button></>
+          : <span>Si se cerró por error, pide a un administrador que la reabra.</span>}
+      </div>
+      <History />
+    </div>
+  )
+
   if (!cash) return (
     <div className="stack" style={{ maxWidth: 800 }}>
       <h1>Abrir caja</h1>
       <div className="card stack">
         <label className="stack">Base de apertura (COP)<input type="number" min={0} autoFocus value={base} onChange={(e) => setBase(e.target.value)} placeholder="200000" /></label>
-        <button className="primary" disabled={base === '' || +base < 0} onClick={() => openCashSession(Math.round(+base))}>Abrir caja con {money(+base || 0)}</button>
+        <button className="primary" disabled={base === '' || +base < 0} onClick={tryOpen}>Abrir caja con {money(+base || 0)}</button>
       </div>
       <History />
     </div>

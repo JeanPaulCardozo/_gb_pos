@@ -85,7 +85,7 @@ export function AuthPrompt({ title, action = 'Anular', children, onClose, onOk }
   const [err, setErr] = useState('')
   const self = can(user?.role, 'anular')
   const submit = async (p = pin) => {
-    if (!reason.trim()) return setErr('Escribe el motivo')
+    if (!reason.trim()) { setPin(''); setErr('Escribe el motivo antes del PIN'); toast('Escribe el motivo de la anulación', 'error'); return }
     try { await onOk(reason.trim(), self ? undefined : p); onClose() }
     catch (e) { setPin(''); setErr((e as Error).message) }
   }
@@ -98,7 +98,7 @@ export function AuthPrompt({ title, action = 'Anular', children, onClose, onOk }
           <p className="muted">Requiere autorización de un administrador.</p>
           <Keypad value={pin} onChange={setPin} onDone={submit} />
         </>}
-        {err && <p className="neon">{err}</p>}
+        {err && <p className="bad-text" role="alert">{err}</p>}
       </div>
     </Modal>
   )
@@ -277,4 +277,47 @@ export async function readProof(file: File): Promise<string | undefined> {
     r.readAsDataURL(file)
   })
   return isPdf(data) ? data : (toast('No se pudo leer el PDF', 'error'), undefined)
+}
+
+const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)))
+
+/** Columnas: una por periodo o tramo. compare marca el valor de referencia (ej. el periodo anterior) con una raya. */
+export function Columns({ data, compare, highlight, label, format = money }: { data: [string, number][]; compare?: number[]; highlight?: number; label: string; format?: (n: number) => string }) {
+  const max = Math.max(1, ...data.map((d) => d[1]), ...(compare ?? []))
+  const every = Math.ceil(data.length / 12) // en el celular no caben 31 etiquetas
+  return (
+    <div className="cols" role="img" aria-label={`${label}: ${data.filter((d) => d[1]).map(([k, v]) => `${k} ${format(v)}`).join(', ') || 'sin datos'}`}>
+      {data.map(([k, v], i) => (
+        <div key={k + i} className={`col ${i === highlight ? 'hi' : ''}`} title={`${k}: ${format(v)}${compare ? ` · antes ${format(compare[i] ?? 0)}` : ''}`}>
+          <span className="col-val">{v && data.length <= 12 ? compact(v) : ''}</span>
+          <div className="col-area">
+            <div className="col-bar" style={{ height: `${(v / max) * 100}%` }} />
+            {compare?.[i] ? <div className="col-prev" style={{ bottom: `${(compare[i] / max) * 100}%` }} /> : null}
+          </div>
+          <span className="col-label">{i % every ? '' : k}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Línea de tendencia con el área debajo; el último punto es el periodo elegido. */
+export function Trend({ data, label, format = money }: { data: [string, number][]; label: string; format?: (n: number) => string }) {
+  const max = Math.max(1, ...data.map((d) => d[1]))
+  const x = (i: number) => (i / Math.max(1, data.length - 1)) * 100
+  const y = (v: number) => 96 - (v / max) * 88
+  const pts = data.map(([, v], i) => `${x(i)},${y(v)}`).join(' ')
+  const last = data.at(-1)?.[1] ?? 0, prev = data.at(-2)?.[1] ?? 0
+  const avg = Math.round(data.reduce((a, d) => a + d[1], 0) / Math.max(1, data.length))
+  return (
+    <div className="trend">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${label}: ${data.map(([k, v]) => `${k} ${format(v)}`).join(', ')}`}>
+        <line x1="0" x2="100" y1={y(avg)} y2={y(avg)} className="trend-avg" vectorEffect="non-scaling-stroke" />
+        <polygon points={`0,100 ${pts} 100,100`} className="trend-area" />
+        <polyline points={pts} className="trend-line" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="trend-labels">{data.map(([k], i) => <span key={k + i}>{i % Math.ceil(data.length / 6) && i !== data.length - 1 ? '' : k}</span>)}</div>
+      <p className="legend">Último: <b>{format(last)}</b> {prev ? <span className={`delta ${last >= prev ? 'up' : 'down'}`}>{last >= prev ? '▲' : '▼'} {Math.abs(Math.round(((last - prev) / prev) * 100))}%</span> : null} · promedio {format(avg)} <span className="key avg" /></p>
+    </div>
+  )
 }

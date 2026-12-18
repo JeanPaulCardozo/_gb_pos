@@ -14,7 +14,8 @@ const last: { tab: 'abiertas' | 'cerradas'; day?: string; method: string } = { t
 function PayIcon({ method }: { method: string }) {
   const I = method === 'Efectivo' ? Banknote : /transfer|nequi|daviplata/i.test(method) ? Smartphone : CreditCard
   const color = I === Banknote ? 'var(--ok)' : I === Smartphone ? 'var(--pending)' : 'var(--accent-text)'
-  return <I size={20} color={color} role="img" aria-label={method}><title>{method}</title></I>
+  // relleno suave del mismo color: se reconoce por la mancha de color, no solo por el borde
+  return <I size={22} color={color} fill={color} fillOpacity={0.28} strokeWidth={2.2} role="img" aria-label={method}><title>{method}</title></I>
 }
 
 export default function Cuentas({ go }: { go: Go }) {

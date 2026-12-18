@@ -704,6 +704,14 @@ export async function openCashSession(base: number) {
   toast('Caja abierta')
   return true
 }
+/** Una caja por día: si la de hoy se cerró por error, un administrador la reabre con su base y sus ventas. */
+export async function reopenCashSession() {
+  try { await send('POST', '/cash/reopen') } catch { return false }
+  set((d) => { Object.assign(d.cashSessions.at(-1)!, { closedAt: undefined, closedBy: undefined, countedCash: undefined } satisfies Partial<CashSession>) })
+  toast('Caja de hoy reabierta')
+  return true
+}
+
 export async function closeCashSession(countedCash: number, note: string) {
   try { await send('POST', '/cash/close', { countedCash, note }) } catch { return false }
   set((d) => { Object.assign(d.cashSessions.find((c) => !c.closedAt)!, { closedAt: now(), closedBy: me(), countedCash, note } satisfies Partial<CashSession>) })
