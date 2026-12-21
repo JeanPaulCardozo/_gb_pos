@@ -383,10 +383,10 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
 }
 
 /* saludo al entrar: cubre todo desde el primer cuadro (sin fundido de entrada, que dejaría ver la app antes) y se desvanece al final; quien lo quita es el temporizador de Welcome */
-.welcome { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; padding: 1rem; text-align: center; cursor: pointer; font-family: Marcellus, Georgia, serif;
+.welcome { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; padding: 1rem; text-align: center; cursor: pointer;
   background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 60%), var(--bg); animation: welcome 2.5s ease-in-out forwards; }
-.welcome p { font-size: 1.35rem; margin: .8rem 0; }
-.welcome-name { font-size: clamp(2.6rem, 9vw, 4.2rem); line-height: 1.15; color: var(--accent-text); overflow-wrap: anywhere; }
+.welcome p { font-size: 1.3rem; margin: .8rem 0; }
+.welcome .sign { overflow-wrap: anywhere; line-height: 1.05; }
 @keyframes welcome { 0%, 85% { opacity: 1 } 100% { opacity: 0 } }
 /* Modal: centrado en pantallas grandes; en celular es una hoja que sube desde abajo, donde está el pulgar,
    y sale por el mismo camino. El fondo se oscurece para enfocar la tarea. */

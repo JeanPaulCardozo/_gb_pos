@@ -54,7 +54,7 @@ function Welcome({ name }: { name: string }) {
   const h = new Date().getHours()
   return (
     <div className="welcome" role="status" onClick={endWelcome}>
-      <div><p>{h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 18 ? 'Buenas tardes' : 'Buenas noches'}</p><div className="welcome-name">{name}</div><p>Suerte en este inicio de turno</p></div>
+      <div><p>{h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 18 ? 'Buenas tardes' : 'Buenas noches'}</p><div className="sign">{name}</div><p>Suerte en este inicio de turno</p></div>
     </div>
   )
 }
