@@ -40,6 +40,10 @@ const openTable = (page: Page, name: string) => page.getByRole('button', { name:
 // la vista de impresión tiene la X y el botón Cerrar
 const closePrint = (page: Page) => page.getByRole('dialog').getByText('Cerrar', { exact: true }).click()
 const confirmPay = async (page: Page) => {
+  // ningún pago trae método marcado: los que falten, en efectivo
+  await page.getByRole('group', { name: 'Método del pago 1' }).waitFor()
+  for (const g of await page.getByRole('group', { name: /^Método del pago/ }).all())
+    if (!(await g.locator('[aria-pressed=true]').count())) await g.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
   await page.getByRole('button', { name: /Sí, confirmar pago/ }).click()
 }
@@ -454,6 +458,7 @@ test('el detalle de una cuenta cerrada dice cómo se pagó, con cuánto y el cam
   await openTable(page, 'M8')
   await product(page, 'Espresso').click()
   await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
+  await page.getByRole('group', { name: 'Método del pago 1' }).getByRole('button', { name: 'Efectivo' }).click()
   await page.getByLabel('Efectivo recibido').fill('20000')
   await confirmPay(page)
   await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
@@ -641,6 +646,10 @@ test('cobrar pide confirmar el tipo de pago, y volver no cierra la cuenta', asyn
   await product(page, 'Espresso').click()
   await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
   const metodo = page.getByRole('group', { name: 'Método del pago 1' })
+  await expect(metodo.locator('[aria-pressed=true]')).toHaveCount(0) // nada marcado: hay que elegir
+  await expect(page.getByRole('button', { name: 'Elige el tipo de pago' })).toBeDisabled()
+  await page.screenshot({ path: 'test-results/pago-sin-elegir.png' })
+  await metodo.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByLabel('Efectivo recibido').fill('3000')
   await expect(page.getByRole('button', { name: 'Revisar y cerrar cuenta' })).toBeDisabled() // recibió menos de lo que debe
   await page.getByLabel('Efectivo recibido').fill('20000')

@@ -216,7 +216,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const methods = settings.paymentMethods
-  const [payments, setPayments] = useState<Payment[]>([{ method: methods[0], amount: total }])
+  const [payments, setPayments] = useState<Payment[]>([{ method: '', amount: total }]) // sin método: quien cobra lo elige siempre
   const [received, setReceived] = useState(0)
   const [fe, setFe] = useState(false)
   const [cust, setCust] = useState<Customer>({ docType: 'NIT', doc: '', name: '', email: '' })
@@ -247,6 +247,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   // lo recibido se guarda en el primer pago en efectivo, descontando los demás: así received − amount es el cambio de toda la venta
   const cashAt = payments.findIndex((p) => p.method === 'Efectivo' && p.amount > 0)
   const withCash = received < cashDue ? payments : payments.map((p, i) => (i === cashAt ? { ...p, received: received - (cashDue - p.amount) } : p))
+  const unchosen = payments.some((p) => p.amount > 0 && !p.method)
   const short = received > 0 && received < cashDue
   const submit = async () => { setBusy(true); if (await pay(accountId, withCash, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } else setBusy(false) }
 
@@ -299,8 +300,8 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
         ))}
         <div className="row">
           <span className="grow muted">Dividir en</span>
-          {[2, 3, 4].map((n) => <button key={n} className="sm" onClick={() => setPayments(splitEven(total, n).map((amount, i) => ({ method: payments[i]?.method ?? methods[0], amount })))}>{n} partes</button>)}
-          <button className="sm" onClick={() => setPayments([...payments, { method: methods[0], amount: Math.max(0, total - sum) }])}>+ Pago</button>
+          {[2, 3, 4].map((n) => <button key={n} className="sm" onClick={() => setPayments(splitEven(total, n).map((amount, i) => ({ method: payments[i]?.method ?? '', amount })))}>{n} partes</button>)}
+          <button className="sm" onClick={() => setPayments([...payments, { method: '', amount: Math.max(0, total - sum) }])}>+ Pago</button>
         </div>
         <div className={`row spread ${sum === total ? '' : 'neon'}`}><span>Pagado</span><b>{money(sum)} {sum !== total && `(faltan ${money(total - sum)})`}</b></div>
         {cashDue > 0 && (
@@ -339,7 +340,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <span className="muted" style={{ fontSize: '.8rem' }}>Demo: el envío a la DIAN y el correo son simulados. La factura queda guardada en Facturación.</span>
           </div>
         )}
-        <button className="primary" disabled={sum !== total || !feOk || short} onClick={() => setConfirming(true)}>Revisar y cerrar cuenta</button>
+        <button className="primary" disabled={sum !== total || !feOk || short || unchosen} onClick={() => setConfirming(true)}>{unchosen ? 'Elige el tipo de pago' : 'Revisar y cerrar cuenta'}</button>
       </div>
     </Modal>
   )
