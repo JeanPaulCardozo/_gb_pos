@@ -192,20 +192,36 @@ test('sin red se pide, se cobra y hasta se recarga la página; al volver la red 
   await expect(page.getByText('no se pudieron guardar')).toHaveCount(0)
 })
 
-test('al entrar saluda por el nombre, el saludo se va solo y no sale al recargar', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 })
-  await enter(page, '111111')
-  const saludo = page.getByText('Te damos la bienvenida')
-  await expect(saludo).toBeVisible()
-  await expect(page.locator('.welcome')).toContainText('Dueño')
-  await page.waitForTimeout(500)
-  await page.screenshot({ path: 'test-results/bienvenida.png' })
-  await expect(saludo).toHaveCount(0, { timeout: 3_000 })
-  await page.getByRole('button', { name: /^Mesa M1,/ }).click() // sigue el uso normal
-  await page.reload()
-  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
-  await expect(saludo).toHaveCount(0)
-})
+for (const reducedMotion of ['no-preference', 'reduce'] as const)
+  test(`al entrar primero se ve el saludo y después la app (movimiento: ${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion, colorScheme: reducedMotion === 'reduce' ? 'dark' : 'light' })
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.clock.setSystemTime(new Date(2026, 11, 21, 15, 0))
+    // anota, en cada cuadro con la app montada, qué tan opaco está el saludo
+    await page.addInitScript(() => {
+      const seen: number[] = []
+      Object.assign(window, { seen })
+      const look = () => {
+        const w = document.querySelector('.welcome')
+        if (document.querySelector('.side')) seen.push(w ? +getComputedStyle(w).opacity : 0)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await enter(page, '111111')
+    const saludo = page.locator('.welcome')
+    await expect(saludo).toHaveText('Buenas tardesDueñoSuerte en este inicio de turno')
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `test-results/bienvenida-${reducedMotion}.png` })
+    const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen)
+    expect(seen.length).toBeGreaterThan(5)
+    expect(Math.min(...seen)).toBe(1) // nunca se vio la app antes ni a través del saludo
+    await expect(saludo).toHaveCount(0, { timeout: 4_000 })
+    await page.getByRole('button', { name: /^Mesa M1,/ }).click() // sigue el uso normal
+    await page.reload()
+    await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+    await expect(saludo).toHaveCount(0)
+  })
 
 test('el admin crea a una persona y el sistema le genera el PIN', async ({ page }) => {
   await enter(page, '111111')

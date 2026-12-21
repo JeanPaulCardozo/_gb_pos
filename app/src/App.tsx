@@ -50,10 +50,11 @@ export default function App() {
 
 /** Saludo al entrar con el PIN (no al recargar la página): se va solo, o antes si se toca. */
 function Welcome({ name }: { name: string }) {
-  useEffect(() => { const t = setTimeout(endWelcome, 2000); return () => clearTimeout(t) }, [])
+  useEffect(() => { const t = setTimeout(endWelcome, 2500); return () => clearTimeout(t) }, [])
+  const h = new Date().getHours()
   return (
     <div className="welcome" role="status" onClick={endWelcome}>
-      <div><p className="muted">Te damos la bienvenida</p><div className="sign">{name}</div></div>
+      <div><p>{h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 18 ? 'Buenas tardes' : 'Buenas noches'}</p><div className="sign">{name}</div><p>Suerte en este inicio de turno</p></div>
     </div>
   )
 }

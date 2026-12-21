@@ -382,12 +382,12 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
   .reportes .seg { flex: 1 1 100%; }
 }
 
-/* saludo al entrar: cubre todo y se desvanece al final; quien lo quita es el temporizador de Welcome */
+/* saludo al entrar: cubre todo desde el primer cuadro (sin fundido de entrada, que dejaría ver la app antes) y se desvanece al final; quien lo quita es el temporizador de Welcome */
 .welcome { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; padding: 1rem; text-align: center; cursor: pointer;
-  background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 60%), var(--bg); animation: welcome 2s ease-in-out forwards; }
-.welcome p { font-size: 1.3rem; }
+  background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 60%), var(--bg); animation: welcome 2.5s ease-in-out forwards; }
+.welcome p { font-size: 1.3rem; margin: .8rem 0; }
 .welcome .sign { overflow-wrap: anywhere; line-height: 1.05; }
-@keyframes welcome { 0%, 100% { opacity: 0 } 12%, 82% { opacity: 1 } }
+@keyframes welcome { 0%, 85% { opacity: 1 } 100% { opacity: 0 } }
 /* Modal: centrado en pantallas grandes; en celular es una hoja que sube desde abajo, donde está el pulgar,
    y sale por el mismo camino. El fondo se oscurece para enfocar la tarea. */
 .backdrop { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 50; padding: 1rem; animation: fade .25s ease-out; }
@@ -419,6 +419,7 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
 /* Menos movimiento: las hojas y escalas se vuelven fundidos cortos */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation: fade .15s ease-out !important; }
+  .welcome { animation: none !important; }
   button:active:not(:disabled), .tbl3d:active:not(:disabled) { scale: 1; transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
