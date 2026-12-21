@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CircleCheck, CreditCard, Paperclip, Pencil, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
+import { Camera, CreditCard, Paperclip, Pencil, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, isPdf, Modal, payColor, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, CatIcon, isPdf, Modal, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 import { CorrectForm, Corrections } from './Facturacion.tsx'
 
@@ -267,7 +267,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
         <div className="alert danger" role="alert"><strong><TriangleAlert size={20} aria-hidden style={{ verticalAlign: '-3px' }} /> Revisa el tipo de pago</strong><br />Al confirmar se cierra la cuenta y ya no se puede cambiar cómo se pagó.</div>
         <div className="row spread"><span>Mesa {tables.find((x) => x.id === account?.tableId)?.name} · {account?.label}</span><span className="kpi">{money(total)}</span></div>
         {payments.filter((p) => p.amount > 0).map((p, i) => (
-          <div key={i} className="pay-check" style={{ '--c': payColor(p.method) } as React.CSSProperties}><span aria-hidden><PayIcon method={p.method} size={34} /></span><b className="grow">{p.method}</b><b>{money(p.amount)}</b></div>
+          <div key={i} className="pay-check"><span aria-hidden><PayIcon method={p.method} size={34} /></span><b className="grow">{p.method}</b><b>{money(p.amount)}</b></div>
         ))}
         {cashDue > 0 && <div className="row spread"><span>{received ? `Recibido ${money(received)}` : 'Efectivo exacto, sin cambio'}</span>{received > 0 && <b>Cambio {money(received - cashDue)}</b>}</div>}
         {transfer && <span>{photo ? 'Comprobante adjunto.' : <b className="bad-text">Sin comprobante adjunto.</b>} Verifica que la transferencia ya llegó.</span>}
@@ -285,9 +285,8 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <h3 style={{ margin: 0 }}>{payments.length > 1 ? `Pago ${i + 1}: ¿cómo paga?` : '¿Cómo paga el cliente?'}</h3>
             <div className="pay-methods" role="group" aria-label={`Método del pago ${i + 1}`}>
               {methods.map((m) => (
-                <button key={m} aria-pressed={p.method === m} style={{ '--c': payColor(m) } as React.CSSProperties} onClick={() => setP(i, { method: m })}>
-                  <span aria-hidden><PayIcon method={m} size={32} /></span>{m}
-                  {p.method === m && <CircleCheck className="tick" size={20} aria-hidden />}
+                <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>
+                  <span aria-hidden><PayIcon method={m} size={26} /></span>{m}
                 </button>
               ))}
             </div>

@@ -251,7 +251,6 @@ export function useSwipe(onSwipe: (dir: 1 | -1) => void) {
 /** Los tipos de pago se distinguen por forma y color: billete verde = efectivo, celular azul = transferencia, tarjeta = lo demás. */
 const payLook = (method: string) => method === 'Efectivo' ? [Banknote, 'var(--ok)'] as const
   : /transfer|nequi|daviplata/i.test(method) ? [Smartphone, 'var(--pending)'] as const : [CreditCard, 'var(--accent-text)'] as const
-export const payColor = (method: string) => payLook(method)[1]
 export function PayIcon({ method, size = 22 }: { method: string; size?: number }) {
   const [I, color] = payLook(method)
   // relleno suave del mismo color: se reconoce por la mancha de color, no solo por el borde
