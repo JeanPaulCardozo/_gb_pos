@@ -411,16 +411,22 @@ export function remove(key: 'products' | 'tables' | 'subRecipes', id: string) {
   set((d) => { (d[key] as { id: string }[]) = (d[key] as { id: string }[]).filter((x) => x.id !== id) })
   send('DELETE', `/${key}/${id}`)
 }
-/** Devuelve el PIN que generó la API (persona nueva o newPin), o null. Solo llega en esta respuesta. */
-export async function saveUser(u: User, newPin = false): Promise<string | null> {
-  // el PIN lo genera la API: sin red no habría a quién mostrárselo
+/** `chosen`: el PIN nuevo. Devuelve el que quedó (a una persona nueva sin PIN se lo genera la API), o null si no cambió. */
+export async function saveUser(u: User, chosen?: string): Promise<string | null> {
   if (!ui.online) { toast('Sin conexión: el personal se edita cuando vuelva la red', 'error'); throw new Error('offline') }
-  const self = newPin && u.id === ui.user?.id
+  const self = !!chosen && u.id === ui.user?.id
   holdPull ||= self
   try {
-    const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, newPin })
+    const r = await send<{ pin?: string | null }>('PUT', `/users/${u.id}`, { ...u, pin: chosen })
+    if (r === QUEUED && chosen) {
+      // un PIN no se queda escrito en la cola de la tablet: se descarta y se vuelve a intentar con red
+      outbox = outbox.filter((x) => x.path !== `/users/${u.id}`); save(OUTBOX_KEY, outbox)
+      setUi({ pending: outbox.length })
+      toast('Se perdió la conexión: vuelve a confirmar el PIN', 'error')
+      throw new Error('offline')
+    }
     set((d) => { const i = d.users.findIndex((x) => x.id === u.id); if (i >= 0) d.users[i] = u; else d.users.push(u) })
-    const pin = r === QUEUED ? null : r?.pin ?? null
+    const pin = r === QUEUED ? null : r?.pin ?? chosen ?? null
     // con su propio PIN nuevo la pausa sigue hasta endOwnSession: así la ventana con el PIN no se cierra sola
     if (self && !pin) holdPull = false
     return pin
