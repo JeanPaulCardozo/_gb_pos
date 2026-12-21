@@ -727,6 +727,7 @@ test('una caja por día: cerrada no se abre otra, un admin la reabre', async ({ 
   await page.screenshot({ path: 'test-results/cierre-celular.png' })
   await page.getByRole('row').filter({ has: page.getByRole('img', { name: 'Transferencia' }) }).first().click()
   await expect(page.getByText('Pagó en')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Eliminar cuenta' })).toHaveCount(0) // la caja ya se cerró
   await page.getByRole('button', { name: '← Cierre de caja' }).click()
   await expect(page.getByRole('heading', { name: /^Cierre del/ })).toBeVisible()
   await page.getByRole('button', { name: '← Caja' }).click()

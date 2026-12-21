@@ -30,6 +30,9 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
   const isOpen = a.status === 'open'
   const invoice = s.invoices.find((i) => i.id === a.invoiceId)
   const voided = a.status === 'void' || !!invoice?.voided
+  // la API aplica la misma regla: lo de una caja ya cerrada no se borra, porque descuadraría su cierre
+  const cash = openCash()
+  const inOpenCash = isOpen || (!!cash && (invoice ? invoice.cashSessionId === cash.id : a.closedAt! >= cash.openedAt))
   const active = a.lines.filter((l) => l.status !== 'void')
   const inAccount = (id: string) => active.filter((l) => l.productId === id).reduce((x, l) => x + l.qty, 0)
   const canSell = (p: Product) => p.available && remaining(p) > 0
@@ -153,7 +156,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
               : <button className="danger sm" onClick={() => setVoiding('all')}>Anular cuenta completa</button>}
           </>}
           {!isOpen && active.length > 0 && <button onClick={() => preBill(a.id)}><Printer size={18} /> Reimprimir detalle</button>}
-          {can(user?.role, 'ajustes') && a.lines.length > 0 && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
+          {can(user?.role, 'ajustes') && a.lines.length > 0 && inOpenCash && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
         </aside>
       </div>
 
