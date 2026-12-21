@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CreditCard, Paperclip, Printer, Trash2, X, Zap } from 'lucide-react'
+import { Camera, CircleCheck, CreditCard, Paperclip, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, isPdf, Modal, Proof, readProof, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, CatIcon, isPdf, Modal, payColor, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
 export const minutes =(from: string, to?: string) => Math.round(((to ? +new Date(to) : Date.now()) - +new Date(from)) / 60000)
 
-export default function Cuenta({ accountId, go }: { accountId: string; go: Go }) {
+/** cashId: se llegó desde el detalle de ese cierre de caja, y allá se vuelve. */
+export default function Cuenta({ accountId, cashId, go }: { accountId: string; cashId?: string; go: Go }) {
   const s = useStore()
   const { user } = useUi()
   const a = s.accounts.find((x) => x.id === accountId)
@@ -46,7 +47,7 @@ export default function Cuenta({ accountId, go }: { accountId: string; go: Go })
     <div className="stack">
       <div className="row spread">
         <div className="row">
-          <button className="ghost" onClick={() => go(isOpen ? 'mesas' : 'cuentas')}>← {isOpen ? 'Salón' : 'Cuentas'}</button>
+          <button className="ghost" onClick={() => (cashId ? go('caja', cashId) : go(isOpen ? 'mesas' : 'cuentas'))}>← {cashId ? 'Cierre de caja' : isOpen ? 'Salón' : 'Cuentas'}</button>
           <h1 style={{ margin: 0 }}>Mesa {table?.name}</h1>
           <input aria-label="Nombre de la cuenta" value={a.label} onChange={(e) => renameAccount(a.id, e.target.value)} disabled={!isOpen} style={{ width: 160 }} />
           <span className={`pill ${isOpen ? 'gold' : voided ? 'bad' : 'ok'}`}>{isOpen ? 'Abierta' : voided ? 'Anulada' : 'Pagada'}</span>
@@ -209,10 +210,13 @@ function SplitModal({ accountId, onClose, onDone }: { accountId: string; onClose
 const bills = (due: number) => [...new Set([10000, 20000, 50000, 100000].map((b) => Math.ceil(due / b) * b))].filter((v) => v > due).slice(0, 3)
 
 function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: string; total: number; quick: boolean; onClose: () => void; onPaid: () => void }) {
-  const { settings } = useStore()
+  const { settings, accounts, tables } = useStore()
   const { user } = useUi()
+  const account = accounts.find((a) => a.id === accountId)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
   const methods = settings.paymentMethods
-  const [payments, setPayments] = useState<Payment[]>([{ method: methods[0], amount: total }])
+  const [payments, setPayments] = useState<Payment[]>([{ method: '', amount: total }]) // sin método: quien cobra lo elige siempre
   const [received, setReceived] = useState(0)
   const [fe, setFe] = useState(false)
   const [cust, setCust] = useState<Customer>({ docType: 'NIT', doc: '', name: '', email: '' })
@@ -243,15 +247,40 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   // lo recibido se guarda en el primer pago en efectivo, descontando los demás: así received − amount es el cambio de toda la venta
   const cashAt = payments.findIndex((p) => p.method === 'Efectivo' && p.amount > 0)
   const withCash = received < cashDue ? payments : payments.map((p, i) => (i === cashAt ? { ...p, received: received - (cashDue - p.amount) } : p))
-  const submit = async () => { if (await pay(accountId, withCash, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } }
+  const unchosen = payments.some((p) => p.amount > 0 && !p.method)
+  const short = received > 0 && received < cashDue
+  const submit = async () => { setBusy(true); if (await pay(accountId, withCash, fe ? cust : undefined, !quick)) { if (photo && transfer) saveProof(accountId, photo); onPaid() } else setBusy(false) }
+
+  // último vistazo antes de cerrar: una cuenta cobrada con el método equivocado descuadra la caja
+  if (confirming) return (
+    <Modal title="¿Cerrar esta cuenta?" onClose={() => !busy && setConfirming(false)}>
+      <div className="stack">
+        <div className="alert danger" role="alert"><strong><TriangleAlert size={20} aria-hidden style={{ verticalAlign: '-3px' }} /> Revisa el tipo de pago</strong><br />Al confirmar se cierra la cuenta y ya no se puede cambiar cómo se pagó.</div>
+        <div className="row spread"><span>Mesa {tables.find((x) => x.id === account?.tableId)?.name} · {account?.label}</span><span className="kpi">{money(total)}</span></div>
+        {payments.filter((p) => p.amount > 0).map((p, i) => (
+          <div key={i} className="pay-check" style={{ '--c': payColor(p.method) } as React.CSSProperties}><span aria-hidden><PayIcon method={p.method} size={34} /></span><b className="grow">{p.method}</b><b>{money(p.amount)}</b></div>
+        ))}
+        {cashDue > 0 && <div className="row spread"><span>{received ? `Recibido ${money(received)}` : 'Efectivo exacto, sin cambio'}</span>{received > 0 && <b>Cambio {money(received - cashDue)}</b>}</div>}
+        {transfer && <span>{photo ? 'Comprobante adjunto.' : <b className="bad-text">Sin comprobante adjunto.</b>} Verifica que la transferencia ya llegó.</span>}
+        <button className="primary" disabled={busy} onClick={submit}>Sí, confirmar pago {money(total)}</button>
+        <button disabled={busy} onClick={() => setConfirming(false)}>Volver y corregir</button>
+      </div>
+    </Modal>
+  )
 
   return (
     <Modal title={`Cobrar ${money(total)}`} onClose={onClose}>
       <div className="stack">
         {payments.map((p, i) => (
           <div key={i} className="stack pay-row">
-            <div className="seg" role="group" aria-label={`Método del pago ${i + 1}`}>
-              {methods.map((m) => <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>{m}</button>)}
+            <h3 style={{ margin: 0 }}>{payments.length > 1 ? `Pago ${i + 1}: ¿cómo paga?` : '¿Cómo paga el cliente?'}</h3>
+            <div className="pay-methods" role="group" aria-label={`Método del pago ${i + 1}`}>
+              {methods.map((m) => (
+                <button key={m} aria-pressed={p.method === m} style={{ '--c': payColor(m) } as React.CSSProperties} onClick={() => setP(i, { method: m })}>
+                  <span aria-hidden><PayIcon method={m} size={32} /></span>{m}
+                  {p.method === m && <CircleCheck className="tick" size={20} aria-hidden />}
+                </button>
+              ))}
             </div>
             {/transfer/i.test(p.method) && (
               <div className="alert stack" role="note" style={{ gap: '.3rem' }}>
@@ -271,8 +300,8 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
         ))}
         <div className="row">
           <span className="grow muted">Dividir en</span>
-          {[2, 3, 4].map((n) => <button key={n} className="sm" onClick={() => setPayments(splitEven(total, n).map((amount, i) => ({ method: payments[i]?.method ?? methods[0], amount })))}>{n} partes</button>)}
-          <button className="sm" onClick={() => setPayments([...payments, { method: methods[0], amount: Math.max(0, total - sum) }])}>+ Pago</button>
+          {[2, 3, 4].map((n) => <button key={n} className="sm" onClick={() => setPayments(splitEven(total, n).map((amount, i) => ({ method: payments[i]?.method ?? '', amount })))}>{n} partes</button>)}
+          <button className="sm" onClick={() => setPayments([...payments, { method: '', amount: Math.max(0, total - sum) }])}>+ Pago</button>
         </div>
         <div className={`row spread ${sum === total ? '' : 'neon'}`}><span>Pagado</span><b>{money(sum)} {sum !== total && `(faltan ${money(total - sum)})`}</b></div>
         {cashDue > 0 && (
@@ -283,7 +312,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             </div>
             <input type="number" inputMode="numeric" min={0} placeholder="Otro valor" aria-label="Efectivo recibido" value={received || ''} onChange={(e) => setReceived(+e.target.value)} />
             {received > cashDue && <div className="row spread"><span>Cambio</span><span className="kpi total">{money(received - cashDue)}</span></div>}
-            {received > 0 && received < cashDue && <span className="neon">Faltan {money(cashDue - received)} en efectivo</span>}
+            {short && <span className="bad-text">Faltan {money(cashDue - received)} en efectivo</span>}
           </div>
         )}
 
@@ -311,7 +340,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <span className="muted" style={{ fontSize: '.8rem' }}>Demo: el envío a la DIAN y el correo son simulados. La factura queda guardada en Facturación.</span>
           </div>
         )}
-        <button className="primary" disabled={sum !== total || !feOk} onClick={submit}>Confirmar pago {money(total)}</button>
+        <button className="primary" disabled={sum !== total || !feOk || short || unchosen} onClick={() => setConfirming(true)}>{unchosen ? 'Elige el tipo de pago' : 'Revisar y cerrar cuenta'}</button>
       </div>
     </Modal>
   )

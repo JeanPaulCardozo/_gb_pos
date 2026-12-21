@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-const API = 'http://localhost:8001'
+const API = `http://localhost:${8001 + Number(process.env.E2E_SLOT ?? 0)}`
 let admin = ''
 // los PIN los genera la API al crear a cada persona
 const pins: Record<string, string> = {}
@@ -39,6 +39,14 @@ async function enter(page: Page, pin: string) {
 const openTable = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^Mesa ${name},`) }).click()
 // la vista de impresión tiene la X y el botón Cerrar
 const closePrint = (page: Page) => page.getByRole('dialog').getByText('Cerrar', { exact: true }).click()
+const confirmPay = async (page: Page) => {
+  // ningún pago trae método marcado: los que falten, en efectivo
+  await page.getByRole('group', { name: 'Método del pago 1' }).waitFor()
+  for (const g of await page.getByRole('group', { name: /^Método del pago/ }).all())
+    if (!(await g.locator('[aria-pressed=true]').count())) await g.getByRole('button', { name: 'Efectivo' }).click()
+  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  await page.getByRole('button', { name: /Sí, confirmar pago/ }).click()
+}
 const product = (page: Page, name: string) => page.locator('button.prod', { hasText: name })
 
 test('un PIN equivocado no entra', async ({ page }) => {
@@ -69,7 +77,7 @@ test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => 
   await expect(page.getByText(/Pide al cliente transferir/)).toBeVisible()
   await method1.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByRole('button', { name: '2 partes' }).click()
-  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await confirmPay(page)
   await expect(page.getByRole('status')).toHaveText('Mesa M1: cuenta cerrada')
   await closePrint(page) // factura impresa
   await expect(page.getByRole('button', { name: /^Mesa M1, libre/ })).toBeVisible()
@@ -158,7 +166,7 @@ test('sin red se pide, se cobra y hasta se recarga la página; al volver la red 
   await expect(page.getByText('Sin conexión.')).toBeVisible()
 
   await page.getByRole('button', { name: /Cobrar y cerrar cuenta/ }).click()
-  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await confirmPay(page)
   await expect(page.getByText('COMPROBANTE PROVISIONAL (sin conexión)').first()).toBeVisible()
   await closePrint(page)
 
@@ -265,6 +273,10 @@ test('un admin se genera un PIN nuevo: lo ve, lo copia y a los 10 s la app sale 
 })
 
 test('el admin elimina a quien no tiene historial; a quien ya vendió solo se le puede desactivar', async ({ page }) => {
+  // una venta de Mateo: con historial no se le puede eliminar
+  const mateo = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: pins.mateo }) })).json()).token
+  await fetch(`${API}/accounts`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mateo}` }, body: JSON.stringify({ id: 'hist1', tableId: 'm8' }) })
+  await api('POST', '/accounts/hist1/lines', { id: 'hist1l', productId: 'espresso' })
   await api('PUT', '/users/temporal', { id: 'temporal', name: 'Temporal', role: 'mesero', newPin: true })
   await enter(page, '111111')
   await page.getByRole('button', { name: 'Personal' }).click()
@@ -276,7 +288,7 @@ test('el admin elimina a quien no tiene historial; a quien ya vendió solo se le
   await expect(page.getByRole('status')).toHaveText('Temporal eliminado')
   await expect(page.getByRole('row', { name: /Temporal/ })).toHaveCount(0)
 
-  await edit('Mateo') // ya pidió y cobró en las pruebas de arriba
+  await edit('Mateo')
   await page.getByRole('button', { name: 'Eliminar' }).click()
   await page.getByRole('dialog', { name: '¿Eliminar a Mateo?' }).getByRole('button', { name: 'Eliminar' }).click()
   await expect(page.getByText('desactívalo en lugar de eliminarlo')).toBeVisible()
@@ -291,7 +303,7 @@ test('venta rápida: mostrador, cobrar ya, sin comandas ni factura impresa', asy
   await page.getByRole('group', { name: 'Método del pago 1' }).getByRole('button', { name: 'Transferencia' }).click()
   await page.getByLabel('Foto del comprobante').setInputFiles('e2e/fixtures/comprobante.jpg')
   await expect(page.getByRole('img', { name: 'Comprobante de la transferencia' })).toBeVisible()
-  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await confirmPay(page)
   await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
   await expect(page.getByText(/COMANDA|Impresión/)).toHaveCount(0)
   const { data } = await api('GET', '/sync')
@@ -417,16 +429,20 @@ test('en el celular la barra trae lo esencial y el resto sale con los 3 puntos',
   await expect(page.locator('.door')).toBeVisible()
 })
 
-test('en el celular, deslizar cambia entre cuentas abiertas y cerradas', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
-  await enter(page, '111111')
-  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+const swiper = async (page: Page) => {
   const cdp = await page.context().newCDPSession(page)
-  const swipe = async (x1: number, y1: number, x2: number, y2: number) => {
+  return async (x1: number, y1: number, x2: number, y2: number) => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] })
     for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1 + ((x2 - x1) * i) / 5, y: y1 + ((y2 - y1) * i) / 5 }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
+}
+
+test('en el celular, deslizar cambia entre cuentas abiertas y cerradas', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  await enter(page, '111111')
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
+  const swipe = await swiper(page)
   const closed = page.getByRole('button', { name: 'Cerradas' })
   await swipe(300, 600, 100, 610)
   await expect(closed).toHaveAttribute('aria-pressed', 'true')
@@ -442,8 +458,9 @@ test('el detalle de una cuenta cerrada dice cómo se pagó, con cuánto y el cam
   await openTable(page, 'M8')
   await product(page, 'Espresso').click()
   await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
+  await page.getByRole('group', { name: 'Método del pago 1' }).getByRole('button', { name: 'Efectivo' }).click()
   await page.getByLabel('Efectivo recibido').fill('20000')
-  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await confirmPay(page)
   await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
   await page.getByRole('button', { name: 'Cerradas' }).click()
@@ -522,7 +539,7 @@ test('el comprobante también puede ser un PDF, al cobrar y al abrir la cuenta d
   await archivo.setInputFiles('e2e/fixtures/comprobante.pdf')
   await expect(page.getByText('PDF adjunto')).toBeVisible()
   await page.screenshot({ path: 'test-results/cobrar.png' })
-  await page.getByRole('button', { name: /Confirmar pago/ }).click()
+  await confirmPay(page)
   await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Cuentas' }).click()
   await page.getByRole('button', { name: 'Cerradas' }).click()
@@ -622,6 +639,73 @@ test('Reportes por día, semana y mes, con el producto ganador', async ({ page }
   }
 })
 
+test('cobrar pide confirmar el tipo de pago, y volver no cierra la cuenta', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, '111111')
+  await openTable(page, 'B4')
+  await product(page, 'Espresso').click()
+  await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
+  const metodo = page.getByRole('group', { name: 'Método del pago 1' })
+  await expect(metodo.locator('[aria-pressed=true]')).toHaveCount(0) // nada marcado: hay que elegir
+  await expect(page.getByRole('button', { name: 'Elige el tipo de pago' })).toBeDisabled()
+  await page.screenshot({ path: 'test-results/pago-sin-elegir.png' })
+  await metodo.getByRole('button', { name: 'Efectivo' }).click()
+  await page.getByLabel('Efectivo recibido').fill('3000')
+  await expect(page.getByRole('button', { name: 'Revisar y cerrar cuenta' })).toBeDisabled() // recibió menos de lo que debe
+  await page.getByLabel('Efectivo recibido').fill('20000')
+  await page.screenshot({ path: 'test-results/pago-metodos.png' })
+  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  const aviso = page.getByRole('dialog', { name: '¿Cerrar esta cuenta?' })
+  await expect(aviso).toContainText('Revisa el tipo de pago')
+  await expect(aviso.locator('.pay-check')).toContainText('Efectivo')
+  await expect(aviso).toContainText('Cambio $ 15.000')
+  await page.screenshot({ path: 'test-results/pago-confirmar.png' })
+  await aviso.getByRole('button', { name: 'Volver y corregir' }).click()
+  await metodo.getByRole('button', { name: 'Transferencia' }).click()
+  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  await expect(aviso.locator('.pay-check')).toContainText('Transferencia')
+  await expect(aviso).toContainText('Sin comprobante adjunto')
+  await aviso.getByRole('button', { name: /Sí, confirmar pago/ }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'cuenta cerrada' })).toBeVisible()
+  const { data } = await api('GET', '/sync')
+  expect(data.invoices.at(-1).payments).toEqual([{ method: 'Transferencia', amount: 5000 }])
+})
+
+test('en el celular, deslizar recorre las secciones de Reportes', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Más opciones' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Reportes' }).click()
+  const swipe = await swiper(page)
+  const tabs = page.getByRole('navigation', { name: 'Secciones del reporte' })
+  await swipe(100, 600, 300, 610) // en la primera no hay anterior
+  for (const sec of ['Resumen', 'Tendencia', 'Productos', 'Menú', 'Horarios', 'Operación']) {
+    await expect(page.getByRole('region', { name: sec })).toBeVisible()
+    await expect(tabs.getByRole('button', { name: sec })).toBeInViewport({ ratio: 1 }) // la pestaña acompaña
+    await swipe(300, 740, 100, 745)
+  }
+  await expect(page.getByRole('region', { name: 'Operación' })).toBeVisible() // en la última se queda
+  await swipe(100, 740, 300, 745)
+  await expect(page.getByRole('region', { name: 'Horarios' })).toBeVisible()
+  await swipe(200, 740, 180, 450) // bajar no cambia de sección
+  await expect(page.getByRole('region', { name: 'Horarios' })).toBeVisible()
+})
+
+test('Facturación cabe sin deslizar de lado, con las acciones en íconos', async ({ page }) => {
+  await api('POST', '/accounts', { id: 'fe1', tableId: 'm4' })
+  await api('POST', '/accounts/fe1/lines', { id: 'fe1l', productId: 'espresso' })
+  await api('POST', '/accounts/fe1/send')
+  await api('POST', '/accounts/fe1/pay', { payments: [{ method: 'Transferencia', amount: 5000 }], customer: { docType: 'NIT', doc: '900123456-7', name: 'Distribuidora de Alimentos del Caribe S.A.S.', email: 'facturacion.electronica@distribuidoracaribe.com' } })
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Facturación' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Distribuidora' }).locator('.actions button')).toHaveCount(5)
+  for (const width of [1280, 1101, 1024, 820, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.locator('.card.scroll').evaluate((e) => e.scrollWidth - e.clientWidth), `a ${width}px`).toBeLessThanOrEqual(0)
+    if (width === 1280 || width === 360) await page.screenshot({ path: `test-results/facturacion-${width}.png` })
+  }
+})
+
 // al final: cierra la caja que usan las demás pruebas y la deja reabierta
 test('una caja por día: cerrada no se abre otra, un admin la reabre', async ({ page }) => {
   const { data } = await api('GET', '/sync')
@@ -632,6 +716,20 @@ test('una caja por día: cerrada no se abre otra, un admin la reabre', async ({ 
   await page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Caja' }).click()
   await expect(page.getByRole('alert')).toContainText('No se puede abrir otra caja hoy')
   await page.screenshot({ path: 'test-results/caja-cerrada.png' })
+  // un cierre se abre con sus cuentas, cada cuenta con su detalle, y de ahí se vuelve al cierre
+  const ventas = (await api('GET', '/sync')).data.invoices.length
+  await page.getByRole('row').nth(1).click()
+  await expect(page.getByRole('heading', { name: /^Cierre del/ })).toBeVisible()
+  expect(await page.locator('tbody tr').count()).toBeGreaterThanOrEqual(ventas)
+  await page.screenshot({ path: 'test-results/cierre.png', fullPage: true })
+  await page.setViewportSize({ width: 360, height: 740 })
+  expect(await page.locator('.oneline').evaluate((t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right)).toBeLessThan(0)
+  await page.screenshot({ path: 'test-results/cierre-celular.png' })
+  await page.getByRole('row').filter({ has: page.getByRole('img', { name: 'Transferencia' }) }).first().click()
+  await expect(page.getByText('Pagó en')).toBeVisible()
+  await page.getByRole('button', { name: '← Cierre de caja' }).click()
+  await expect(page.getByRole('heading', { name: /^Cierre del/ })).toBeVisible()
+  await page.getByRole('button', { name: '← Caja' }).click()
   await page.getByRole('button', { name: 'Reabrir la caja de hoy' }).click()
   await expect(page.getByRole('status')).toHaveText('Caja de hoy reabierta')
   await expect(page.getByRole('heading', { name: 'Caja', level: 1 })).toBeVisible()

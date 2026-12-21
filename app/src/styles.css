@@ -161,8 +161,33 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
   .mini .who-actions { flex-direction: column; }
 }
 .swipe { min-height: 100%; align-content: start; } /* toda la pantalla recibe el gesto */
-.swipe, .swipe .scroll { touch-action: pan-y; } /* sin esto Chrome toma el gesto sobre la tabla como "página anterior" */
+.swipe, .swipe .scroll:not(.pan) { touch-action: pan-y; } /* sin esto Chrome toma el gesto sobre la tabla como "página anterior" */
 .oneline td, .oneline th { white-space: nowrap; padding-block: .5em; }
+.closing { --min: 135px; }
+.closing .card { padding: .8rem .9rem; }
+.closing .kpi { font-size: 1.35rem; }
+/* facturación: acciones en íconos; en celular y tablet cada factura es un bloque de 3 filas, sin deslizar de lado */
+button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
+.actions { display: flex; gap: .35rem; justify-content: flex-end; }
+.invoices td { padding-block: .5em; }
+.invoices td:first-child, .invoices .client { overflow-wrap: anywhere; }
+.invoices .num, .invoices td:nth-child(2) { white-space: nowrap; }
+@media (max-width: 1100px) { /* con el menú lateral, una tablet tampoco da para la tabla */
+  .invoices thead { display: none; }
+  .invoices tbody { display: block; }
+  .invoices tr { display: grid; grid-template-columns: 1fr auto; gap: .15rem .6rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  .invoices tr:last-child { border-bottom: 0; }
+  .invoices td { border: 0; padding: 0; min-width: 0; }
+  .invoices td:first-child { font-weight: 650; }
+  .invoices td.num { grid-area: 1 / 2; font-weight: 700; }
+  .invoices td:nth-child(2) { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
+  .invoices .client { grid-column: 1 / -1; font-size: .9rem; overflow-wrap: anywhere; }
+  .invoices .client.none { display: none; }
+  .invoices td:last-child { grid-column: 1 / -1; }
+  .actions { justify-content: flex-start; margin-top: .3rem; }
+  .actions .icon { width: 44px; min-height: 44px; }
+}
+.oneline .products { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .oneline .narrow { display: none; }
 .oneline svg { vertical-align: middle; }
 .oneline tbody tr { cursor: pointer; }
@@ -272,6 +297,14 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
   .order-bar small { color: var(--muted); }
 }
 #detalle { scroll-margin-top: 1rem; }
+.pay-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
+.pay-methods button { position: relative; flex-direction: column; gap: .3rem; min-height: 92px; font-size: 1.1rem; font-weight: 700; background: color-mix(in srgb, var(--c) 12%, var(--surface)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+/* el elegido va relleno: se ve de lejos cuál quedó marcado */
+.pay-methods button[aria-pressed='true'] { background: var(--c); color: var(--surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent); }
+.pay-methods button[aria-pressed='true'] svg { stroke: currentColor; }
+.pay-methods .tick { position: absolute; top: .5rem; right: .5rem; }
+.pay-methods span, .pay-check span { display: inline-flex; }
+.pay-check { display: flex; align-items: center; gap: .8rem; padding: .8rem 1rem; font-size: 1.3rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 2px var(--c); }
 .pay-row { gap: .5rem; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
 
 /* compras */
@@ -338,6 +371,7 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
   .rep-tabs button { flex: none; min-height: 38px; border-radius: 99px; background: var(--fill); color: var(--muted); font-weight: 600; }
   .rep-tabs button[aria-pressed='true'] { background: var(--text); color: var(--bg); }
   .rep-sec:not(.on) { display: none; }
+  .rep-sec { scroll-margin-top: 4rem; }
   .reportes .kpis { grid-template-columns: 1fr 1fr; gap: .6rem; }
   .reportes .kpis .card { padding: .8rem .9rem; }
   .reportes .kpis .kpi { font-size: 1.35rem; }
@@ -372,6 +406,8 @@ main { overflow-y: auto; padding: 1.8rem 2rem 2rem; }
 .toast.error { background: var(--danger); color: #fff; }
 @keyframes drop-in { from { opacity: 0; transform: translateY(120%); } }
 @media (max-width: 800px) { .toast { bottom: calc(5.2rem + env(safe-area-inset-bottom)); } }
+/* con una ventana abierta va arriba: abajo taparía sus botones (ej. confirmar el pago) */
+.app:has(.backdrop) .toast { bottom: auto; top: calc(1rem + env(safe-area-inset-top)); }
 
 /* Menos movimiento: las hojas y escalas se vuelven fundidos cortos */
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, ClipboardPaste, Delete, FileText, Moon, Sun, X } from 'lucide-react'
+import { Banknote, Camera, ClipboardPaste, CreditCard, Delete, FileText, Moon, Smartphone, Sun, X } from 'lucide-react'
 import { catIcon } from './config.ts'
 import { can, clearPrint, dismissFailed, getState, proofUrl, saveProof, toast, useStore, useUi, type Ticket } from './store.ts'
 import { money } from './logic.ts'
@@ -224,6 +224,35 @@ export function Bars({ data, format = money }: { data: [string, number][]; forma
       ))}
     </div>
   )
+}
+
+/** Deslizar con el dedo cambia de pestaña: 1 = la siguiente, -1 = la anterior. Más vertical que horizontal es scroll. */
+export function useSwipe(onSwipe: (dir: 1 | -1) => void) {
+  const from = useRef<{ x: number; y: number } | undefined>()
+  return {
+    onTouchStart: (e: TouchEvent) => {
+      // lo marcado con .pan se desplaza de lado por dentro (ej. una tabla ancha): ahí el gesto es suyo
+      const pan = (e.target as Element).closest('.pan')
+      from.current = pan && pan.scrollWidth > pan.clientWidth ? undefined : { x: e.touches[0].clientX, y: e.touches[0].clientY }
+    },
+    onTouchEnd: (e: TouchEvent) => {
+      if (!from.current) return
+      const dx = e.changedTouches[0].clientX - from.current.x, dy = e.changedTouches[0].clientY - from.current.y
+      if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return
+      e.preventDefault() // el dedo se levanta sobre una fila: que no cuente como toque
+      onSwipe(dx < 0 ? 1 : -1)
+    },
+  }
+}
+
+/** Los tipos de pago se distinguen por forma y color: billete verde = efectivo, celular azul = transferencia, tarjeta = lo demás. */
+const payLook = (method: string) => method === 'Efectivo' ? [Banknote, 'var(--ok)'] as const
+  : /transfer|nequi|daviplata/i.test(method) ? [Smartphone, 'var(--pending)'] as const : [CreditCard, 'var(--accent-text)'] as const
+export const payColor = (method: string) => payLook(method)[1]
+export function PayIcon({ method, size = 22 }: { method: string; size?: number }) {
+  const [I, color] = payLook(method)
+  // relleno suave del mismo color: se reconoce por la mancha de color, no solo por el borde
+  return <I size={size} color={color} fill={color} fillOpacity={0.28} strokeWidth={2.2} role="img" aria-label={method}><title>{method}</title></I>
 }
 
 export function CatIcon({ c, size = 18 }: { c: string; size?: number }) {
