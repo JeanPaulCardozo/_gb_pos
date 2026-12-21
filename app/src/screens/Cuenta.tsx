@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CircleCheck, CreditCard, Paperclip, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
+import { Camera, CreditCard, Paperclip, Pencil, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
-import { AuthPrompt, CatIcon, isPdf, Modal, payColor, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
+import { AuthPrompt, CatIcon, isPdf, Modal, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
+import { CorrectForm, Corrections } from './Facturacion.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
 export const minutes =(from: string, to?: string) => Math.round(((to ? +new Date(to) : Date.now()) - +new Date(from)) / 60000)
@@ -19,6 +20,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
   const [voiding, setVoiding] = useState<string | 'all'>()
   const [splitting, setSplitting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [correcting, setCorrecting] = useState(false)
   const [paying, setPaying] = useState<false | 'normal' | 'quick'>(false)
   // una cuenta que se abrió y se dejó sin nada no debe dejar la mesa ocupada
   useEffect(() => () => closeEmpty(accountId), [accountId])
@@ -30,6 +32,9 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
   const isOpen = a.status === 'open'
   const invoice = s.invoices.find((i) => i.id === a.invoiceId)
   const voided = a.status === 'void' || !!invoice?.voided
+  // la API aplica la misma regla: lo de una caja ya cerrada no se borra, porque descuadraría su cierre
+  const cash = openCash()
+  const inOpenCash = isOpen || (!!cash && (invoice ? invoice.cashSessionId === cash.id : a.closedAt! >= cash.openedAt))
   const active = a.lines.filter((l) => l.status !== 'void')
   const inAccount = (id: string) => active.filter((l) => l.productId === id).reduce((x, l) => x + l.qty, 0)
   const canSell = (p: Product) => p.available && remaining(p) > 0
@@ -56,6 +61,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
       </div>
 
       <div className="timeline" aria-label="Seguimiento de la cuenta">
+        {invoice && <span><small>Factura</small><b>{invoice.number}</b></span>}
         <span><small>Abierta</small>{hhmm(a.openedAt)} · {userName(a.openedBy)}</span>
         <span><small>Último envío</small>{hhmm(lastSent)}</span>
         <span><small>{a.status === 'void' ? 'Anulada' : 'Cerrada'}</small>{a.closedAt ? `${hhmm(a.closedAt)} · ${userName(a.closedBy)}` : '–'}</span>
@@ -109,6 +115,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
           </div>
 
           <VoidReasons accountId={a.id} />
+          {invoice && <Corrections invoice={invoice} />}
 
           <label className="row">Convenio
             <select className="grow" value={a.convenioId ?? ''} disabled={!isOpen} onChange={(e) => setConvenio(a.id, e.target.value || undefined)}>
@@ -152,8 +159,9 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
               ? <button className="sm" onClick={() => { closeEmpty(a.id); go('mesas') }}>Cerrar cuenta vacía y liberar mesa</button>
               : <button className="danger sm" onClick={() => setVoiding('all')}>Anular cuenta completa</button>}
           </>}
+          {invoice && !voided && invoice.number !== 'PROVISIONAL' && can(user?.role, 'facturacion') && <button onClick={() => setCorrecting(true)}><Pencil size={18} aria-hidden /> Corregir precio</button>}
           {!isOpen && active.length > 0 && <button onClick={() => preBill(a.id)}><Printer size={18} /> Reimprimir detalle</button>}
-          {can(user?.role, 'ajustes') && a.lines.length > 0 && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
+          {can(user?.role, 'ajustes') && a.lines.length > 0 && inOpenCash && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
         </aside>
       </div>
 
@@ -180,6 +188,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
           </div>
         </Modal>
       )}
+      {correcting && invoice && <CorrectForm invoice={invoice} onClose={() => setCorrecting(false)} />}
       {splitting && <SplitModal accountId={a.id} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); go('cuenta', id) }} />}
       {paying && <PayModal accountId={a.id} total={t.total} quick={paying === 'quick'} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
     </div>
@@ -258,7 +267,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
         <div className="alert danger" role="alert"><strong><TriangleAlert size={20} aria-hidden style={{ verticalAlign: '-3px' }} /> Revisa el tipo de pago</strong><br />Al confirmar se cierra la cuenta y ya no se puede cambiar cómo se pagó.</div>
         <div className="row spread"><span>Mesa {tables.find((x) => x.id === account?.tableId)?.name} · {account?.label}</span><span className="kpi">{money(total)}</span></div>
         {payments.filter((p) => p.amount > 0).map((p, i) => (
-          <div key={i} className="pay-check" style={{ '--c': payColor(p.method) } as React.CSSProperties}><span aria-hidden><PayIcon method={p.method} size={34} /></span><b className="grow">{p.method}</b><b>{money(p.amount)}</b></div>
+          <div key={i} className="pay-check"><span aria-hidden><PayIcon method={p.method} size={34} /></span><b className="grow">{p.method}</b><b>{money(p.amount)}</b></div>
         ))}
         {cashDue > 0 && <div className="row spread"><span>{received ? `Recibido ${money(received)}` : 'Efectivo exacto, sin cambio'}</span>{received > 0 && <b>Cambio {money(received - cashDue)}</b>}</div>}
         {transfer && <span>{photo ? 'Comprobante adjunto.' : <b className="bad-text">Sin comprobante adjunto.</b>} Verifica que la transferencia ya llegó.</span>}
@@ -276,9 +285,8 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <h3 style={{ margin: 0 }}>{payments.length > 1 ? `Pago ${i + 1}: ¿cómo paga?` : '¿Cómo paga el cliente?'}</h3>
             <div className="pay-methods" role="group" aria-label={`Método del pago ${i + 1}`}>
               {methods.map((m) => (
-                <button key={m} aria-pressed={p.method === m} style={{ '--c': payColor(m) } as React.CSSProperties} onClick={() => setP(i, { method: m })}>
-                  <span aria-hidden><PayIcon method={m} size={32} /></span>{m}
-                  {p.method === m && <CircleCheck className="tick" size={20} aria-hidden />}
+                <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>
+                  <span aria-hidden><PayIcon method={m} size={26} /></span>{m}
                 </button>
               ))}
             </div>

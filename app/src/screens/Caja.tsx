@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { accountTotals, cashSummary, money } from '../logic.ts'
 import { can, closeCashSession, openCash, openCashSession, print, reopenCashSession, toast, useStore, useUi } from '../store.ts'
-import { Modal, PayIcon } from '../ui.tsx'
+import { InvoiceNumber, Modal, PayIcon } from '../ui.tsx'
 import type { CashSession } from '../types.ts'
 import type { Go } from '../App.tsx'
 import { hhmm } from './Cuenta.tsx'
@@ -143,10 +143,10 @@ function Closing({ session: c, go }: { session: CashSession; go: Go }) {
   const sum = cashSummary(c.id, c.base, s.invoices)
   const diff = (c.countedCash ?? 0) - sum.expectedCash
   const rows = [
-    ...s.invoices.filter((i) => i.cashSessionId === c.id).map((i) => ({ id: i.accountId, table: i.tableName, at: i.at, lines: i.lines, payments: i.payments, total: i.total, voided: i.voided })),
+    ...s.invoices.filter((i) => i.cashSessionId === c.id).map((i) => ({ id: i.accountId, number: i.number, table: i.tableName, at: i.at, lines: i.lines, payments: i.payments, total: i.total, voided: i.voided })),
     // las anuladas antes de cobrar no tienen factura: son de esta caja por la hora
     ...s.accounts.filter((a) => a.status === 'void' && a.lines.length && a.closedAt! >= c.openedAt && a.closedAt! <= c.closedAt!)
-      .map((a) => ({ id: a.id, table: s.tables.find((t) => t.id === a.tableId)?.name ?? '?', at: a.closedAt!, lines: a.lines, payments: [], total: accountTotals(a, s.convenios, s.settings.taxRate).total, voided: true })),
+      .map((a) => ({ id: a.id, number: undefined, table: s.tables.find((t) => t.id === a.tableId)?.name ?? '?', at: a.closedAt!, lines: a.lines, payments: [], total: accountTotals(a, s.convenios, s.settings.taxRate).total, voided: true })),
   ].sort((x, y) => y.at.localeCompare(x.at))
   const Kpi = ({ label, value, bad }: { label: string; value: number; bad?: boolean }) => <div className="card"><div className="muted">{label}</div><div className={`kpi ${bad ? 'bad-text' : ''}`}>{money(value)}</div></div>
 
@@ -169,7 +169,7 @@ function Closing({ session: c, go }: { session: CashSession; go: Go }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} onClick={() => go('cuenta', r.id, c.id)}>
-                <td><button className="link">{r.table}</button></td>
+                <td><button className="link">{r.table}</button><InvoiceNumber number={r.number} /></td>
                 <td>{hhmm(r.at)}</td>
                 <td className="wide products">{r.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}</td>
                 <td>{r.voided ? <span className="pill bad">anulada</span> : [...new Set(r.payments.map((p) => p.method))].map((m) => <PayIcon key={m} method={m} />)}</td>

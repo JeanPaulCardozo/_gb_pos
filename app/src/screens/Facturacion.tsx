@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Ban, Mail, Paperclip, Pencil, Printer, type LucideIcon } from 'lucide-react'
-import { money } from '../logic.ts'
+import { fold, money } from '../logic.ts'
 import { can, correctInvoice, invoiceTicket, print, toast, useStore, useUi, voidInvoice } from '../store.ts'
 import type { Invoice } from '../types.ts'
 import { AuthPrompt, Modal, Proof, VoidReasons } from '../ui.tsx'
@@ -8,6 +8,13 @@ import { AuthPrompt, Modal, Proof, VoidReasons } from '../ui.tsx'
 const Action = ({ icon: I, label, danger, onClick }: { icon: LucideIcon; label: string; danger?: boolean; onClick: () => void }) => (
   <button className={`icon ${danger ? 'danger' : ''}`} aria-label={label} title={label} onClick={onClick}><I size={18} aria-hidden /></button>
 )
+
+/** Correcciones de precio de una factura: cuánto valía antes, por qué, quién la pidió y quién la autorizó. */
+export function Corrections({ invoice }: { invoice: Invoice }) {
+  const { users } = useStore()
+  const name = (id: string) => users.find((u) => u.id === id)?.name ?? '–'
+  return invoice.corrections?.map((c) => <div key={c.at} className="muted" style={{ fontSize: '.85rem' }}>Precio corregido, antes {money(c.total)}: <b>{c.reason}</b><br />Pidió {name(c.requestedBy)} · autorizó {name(c.by)}</div>)
+}
 
 export default function Facturacion() {
   const s = useStore()
@@ -17,28 +24,33 @@ export default function Facturacion() {
   const [voiding, setVoiding] = useState<string>()
   const [correcting, setCorrecting] = useState<Invoice>()
   const [proof, setProof] = useState<string>() // id de la cuenta
-  const name = (id: string) => s.users.find((u) => u.id === id)?.name ?? '–'
-  const list = [...s.invoices].reverse().filter((i) => (!kind || i.kind === kind) && (!q || `${i.number} ${i.customer?.name ?? ''} ${i.customer?.doc ?? ''}`.toLowerCase().includes(q.toLowerCase()))).slice(0, 200)
+  const [day, setDay] = useState('') // '' = todos
+  // cada palabra debe estar en alguna parte: "m3 gatorade" o "corozo 16000" encuentran la venta sin saber su número
+  const words = fold(q).split(/\s+/).filter(Boolean)
+  const text = (i: Invoice) => fold([i.number, i.tableName, i.total, ...i.lines.map((l) => l.name), i.customer?.name, i.customer?.doc].join(' '))
+  const list = [...s.invoices].reverse().filter((i) => (!kind || i.kind === kind) && (!day || new Date(i.at).toLocaleDateString('en-CA') === day) && words.every((w) => text(i).includes(w))).slice(0, 200)
 
   return (
     <div className="stack">
       <h1>Facturación</h1>
       <div className="row">
-        <input className="grow" placeholder="Buscar número, cliente o documento…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="">Todos</option><option value="POS">Tiquete POS</option><option value="FE">Factura electrónica</option></select>
+        <input type="search" className="grow search" aria-label="Buscar factura" placeholder="Número, producto, mesa, valor o cliente…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="date" aria-label="Día" value={day} onChange={(e) => setDay(e.target.value)} />
+        {day && <button className="sm" onClick={() => setDay('')}>Todos los días</button>}
+        <select aria-label="Tipo de documento" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="">Todos</option><option value="POS">Tiquete POS</option><option value="FE">Factura electrónica</option></select>
       </div>
       <div className="card scroll">
         <table className="invoices">
-          <thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th className="num">Total</th><th /></tr></thead>
+          <thead><tr><th>Número</th><th>Fecha</th><th>Detalle</th><th className="num">Total</th><th /></tr></thead>
           <tbody>
             {list.map((i) => (
               <tr key={i.id} style={{ opacity: i.voided ? 0.5 : 1 }}>
                 <td>{i.number} {i.voided && <span className="pill bad">anulada</span>}
                   <VoidReasons accountId={i.accountId} />
-                  {i.corrections?.map((c) => <div key={c.at} className="muted" style={{ fontSize: '.85rem' }}>Precio corregido, antes {money(c.total)}: <b>{c.reason}</b><br />Pidió {name(c.requestedBy)} · autorizó {name(c.by)}</div>)}
+                  <Corrections invoice={i} />
                 </td>
                 <td>{new Date(i.at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · {i.tableName}</td>
-                <td className={i.customer ? 'client' : 'client none'}>{i.customer ? <>{i.customer.name} <span className="pill gold">electrónica</span><br /><span className="muted">{i.customer.docType} {i.customer.doc} · {i.customer.email}</span></> : <span className="muted">Consumidor final</span>}</td>
+                <td className="client">{i.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{i.customer && <><br />{i.customer.name} <span className="pill gold">electrónica</span><br /><span className="muted">{i.customer.docType} {i.customer.doc} · {i.customer.email}</span></>}</td>
                 <td className="num">{money(i.total)}</td>
                 <td><div className="actions">
                   <Action icon={Printer} label="Ver / imprimir" onClick={() => print(invoiceTicket(i))} />
@@ -51,6 +63,7 @@ export default function Facturacion() {
             ))}
           </tbody>
         </table>
+        {!list.length && <p className="muted">Ninguna factura coincide con la búsqueda.</p>}
       </div>
       <p className="muted" style={{ fontSize: '.85rem' }}>
         Cada venta genera su documento electrónico: <b>tiquete POS</b> para consumidor final o <b>factura electrónica</b> cuando el cliente da NIT/cédula y correo.
@@ -64,7 +77,7 @@ export default function Facturacion() {
 }
 
 /** Corrige precios de una factura ya cobrada. Pide motivo (y PIN, si quien lo hace no puede anular) y deja constancia. */
-function CorrectForm({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
+export function CorrectForm({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
   const s = useStore()
   const { online } = useUi()
   const [prices, setPrices] = useState(invoice.lines.map((l) => l.price))

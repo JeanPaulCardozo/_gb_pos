@@ -1,3 +1,4 @@
+import { Check, Dices } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ROLE_LABEL } from '../config.ts'
 import { uid } from '../logic.ts'
@@ -52,11 +53,14 @@ export default function Personal() {
   )
 }
 
+const randomPin = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0')
+
 function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) {
   const { users } = useStore()
   const { user: current } = useUi()
   const [u, setU] = useState(initial)
-  const [confirming, setConfirming] = useState(false)
+  const [draft, setDraft] = useState('') // el PIN escrito o generado, aún sin confirmar
+  const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [pin, setPin] = useState<string>()
   const isNew = !users.some((x) => x.id === u.id)
@@ -69,23 +73,25 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
     const t = setTimeout(() => setLeft(left - 1), 1000)
     return () => clearTimeout(t)
   }, [ownPin, left])
-  const save = async (newPin = false) => {
+  const save = async (newPin?: string) => {
+    if (busy) return
     if (u.role !== 'admin' && users.filter((x) => x.role === 'admin' && x.active && x.id !== u.id).length === 0) return toast('Debe quedar al menos un admin activo', 'error')
+    setBusy(true)
     try {
       const p = await saveUser(u, newPin)
       if (p) return setPin(p)
-      if (isNew || newPin) toast('No llegó el PIN nuevo: edita a la persona y genera otro', 'error')
+      if (isNew) toast('No llegó el PIN nuevo: edita a la persona y genera otro', 'error')
       onClose()
-    } catch { /* la API ya avisó */ } finally { setConfirming(false) }
+    } catch { /* la API ya avisó */ } finally { setBusy(false) }
   }
   const copy = async () => {
     try { await navigator.clipboard.writeText(pin!); toast('PIN copiado') } catch { toast('No se pudo copiar: anótalo', 'error') }
   }
-  // la API solo guarda la huella del PIN: esta es la única vez que se ve, así que solo se cierra con "Listo"
+  // la API solo guarda la huella del PIN: después de esta ventana no se puede consultar, así que solo se cierra con "Listo"
   if (pin) return (
     <Modal title={`PIN de ${u.name}`} onClose={onClose} sticky>
       <div className="stack">
-        <button className="pin-shown ghost" aria-label={`PIN generado ${pin}, toca para copiar`} onClick={copy}>{pin}</button>
+        <button className="pin-shown ghost" aria-label={`PIN nuevo ${pin}, toca para copiar`} onClick={copy}>{pin}</button>
         {ownPin ? <>
           <p className="muted">Toca el PIN para copiarlo. Es tu PIN nuevo: no se vuelve a mostrar.</p>
           <p className="neon" role="alert">Por seguridad, la app se cerrará en {left} s. Entra de nuevo con tu PIN nuevo.</p>
@@ -108,26 +114,25 @@ function UserForm({ initial, onClose }: { initial: User; onClose: () => void }) 
       </div>
     </Modal>
   )
-  if (confirming) return (
-    <Modal title="¿Generar un PIN nuevo?" onClose={() => setConfirming(false)}>
-      <div className="stack">
-        <p>El PIN actual de {u.name} deja de servir de inmediato{u.id === current?.id ? ' (también para ti: la app se cerrará para que entres con el nuevo)' : ''}. El nuevo se muestra una sola vez.</p>
-        <div className="row">
-          <button className="primary" onClick={() => save(true)}>Generar PIN nuevo</button>
-          <button onClick={() => setConfirming(false)}>Cancelar</button>
-        </div>
-      </div>
-    </Modal>
-  )
   return (
     <Modal title={u.name || 'Nuevo empleado'} onClose={onClose}>
       <div className="stack">
         <label className="stack">Nombre<input value={u.name} onChange={(e) => setU({ ...u, name: e.target.value })} /></label>
         <label className="stack">Rol<select value={u.role} onChange={(e) => setU({ ...u, role: e.target.value as Role })}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        {isNew ? <p className="muted">El PIN de 6 dígitos lo genera el sistema al guardar.</p>
-          : <button style={{ justifySelf: 'start' }} onClick={() => setConfirming(true)}>Generar PIN nuevo</button>}
+        <div className="stack" style={{ gap: '.5rem' }}>
+          {/* texto con teclado numérico, no type=number: ese borra los ceros del inicio (012345) */}
+          <label className="stack">{isNew ? 'PIN' : 'PIN nuevo'} (6 números)
+            <input className="pin-input" inputMode="numeric" autoComplete="off" maxLength={6} value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))} />
+          </label>
+          <div className="row">
+            <button onClick={() => setDraft(randomPin())}><Dices size={18} aria-hidden /> Generar PIN</button>
+            {!isNew && <button className="primary" disabled={draft.length !== 6 || busy || !u.name.trim()} onClick={() => save(draft)}><Check size={18} aria-hidden /> Confirmar PIN</button>}
+          </div>
+          <p className="muted" style={{ fontSize: '.85rem' }}>{isNew ? 'Escríbelo o genéralo; queda al guardar. Si lo dejas vacío, el sistema pone uno.'
+            : `Escríbelo o genéralo. Al confirmar, el PIN actual deja de servir${u.id === current?.id ? ' y la app se cierra para que entres con el nuevo' : ''}.`}</p>
+        </div>
         <label className="row"><input type="checkbox" checked={u.active} onChange={(e) => setU({ ...u, active: e.target.checked })} /> Activo</label>
-        <button className="primary" disabled={!u.name.trim()} onClick={() => save()}>Guardar</button>
+        <button className="primary" disabled={!u.name.trim() || busy || (isNew && !!draft && draft.length !== 6)} onClick={() => (!isNew && draft ? toast('Confirma el PIN nuevo o borra el campo', 'error') : save(draft || undefined))}>Guardar</button>
         {!isNew && u.id !== current?.id && <button className="ghost danger" style={{ justifySelf: 'start' }} onClick={() => setDeleting(true)}>Eliminar</button>}
       </div>
     </Modal>

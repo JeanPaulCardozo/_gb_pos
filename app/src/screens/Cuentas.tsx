@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { FileDown } from 'lucide-react'
 import { accountTotals, money, paid } from '../logic.ts'
 import { can, downloadClosedAccounts, useStore, useUi } from '../store.ts'
-import { Modal, PayIcon, useSwipe } from '../ui.tsx'
+import { InvoiceNumber, Modal, PayIcon, useSwipe } from '../ui.tsx'
 import type { Account } from '../types.ts'
 import type { Go } from '../App.tsx'
 import { hhmm, minutes } from './Cuenta.tsx'
@@ -71,7 +71,7 @@ export default function Cuentas({ go }: { go: Go }) {
               return (
                 // toda la fila abre el detalle; el botón de la mesa es para teclado y lector de pantalla
                 <tr key={a.id} onClick={() => go('cuenta', a.id)}>
-                  <td><button className="link">{s.tables.find((x) => x.id === a.tableId)?.name ?? '?'}</button></td>
+                  <td><button className="link">{s.tables.find((x) => x.id === a.tableId)?.name ?? '?'}</button><InvoiceNumber number={invoices.get(a.invoiceId ?? '')?.number} /></td>
                   <td className="wide">{a.label}</td>
                   <td className={tab === 'cerradas' ? 'wide' : ''}>
                     {a.status === 'open' && (t.pending ? <span className="pill warn">{t.pending} sin enviar</span> : <span className="pill gold">abierta</span>)}

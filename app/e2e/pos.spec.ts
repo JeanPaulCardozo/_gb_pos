@@ -198,7 +198,7 @@ test('el admin crea a una persona y el sistema le genera el PIN', async ({ page 
   await page.getByRole('button', { name: '+ Nuevo' }).click()
   await page.getByLabel('Nombre').fill('Laura')
   await page.getByRole('button', { name: 'Guardar' }).click()
-  const pin = (await page.getByLabel('PIN generado').textContent())!
+  const pin = (await page.getByRole('button', { name: /^PIN nuevo \d/ }).textContent())!
   expect(pin).toMatch(/^\d{6}$/)
   await page.getByRole('button', { name: 'Listo' }).click()
   await page.getByRole('button', { name: 'Salir' }).click()
@@ -239,6 +239,41 @@ test('quien perdió el acceso ya no entra sin red con su PIN viejo en la tablet'
   await context.close()
 })
 
+test('el admin escribe a mano el PIN de alguien: no cambia hasta confirmarlo y no puede repetirse', async ({ page }) => {
+  await api('PUT', '/users/caro', { id: 'caro', name: 'Caro', role: 'mesero', pin: '908070' })
+  await enter(page, '111111')
+  await page.getByRole('button', { name: 'Personal' }).click()
+  await page.getByRole('row', { name: /Caro/ }).getByRole('button', { name: 'Editar' }).click()
+  const campo = page.getByLabel('PIN nuevo (6 números)')
+  const confirmar = page.getByRole('button', { name: 'Confirmar PIN' })
+  await campo.pressSequentially('01a23')
+  await expect(campo).toHaveValue('0123') // solo números, y el cero del inicio se queda
+  await expect(confirmar).toBeDisabled()
+  await campo.fill('111111') // el del dueño
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByText('Confirma el PIN nuevo o borra el campo')).toBeVisible()
+  await confirmar.click()
+  await expect(page.getByText('Ese PIN ya lo usa otra persona')).toBeVisible()
+  // si se cae la red al confirmar, el PIN no queda escrito en la tablet
+  await page.route('**/users/caro', (r) => r.abort())
+  await campo.fill('012399')
+  await confirmar.click()
+  await expect(page.getByText('vuelve a confirmar el PIN')).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('012399')
+  await page.unroute('**/users/caro')
+  await page.screenshot({ path: 'test-results/personal-pin.png' })
+  await page.reload()
+  await page.getByRole('button', { name: 'Personal' }).click()
+  await page.getByRole('row', { name: /Caro/ }).getByRole('button', { name: 'Editar' }).click()
+  await campo.fill('012399')
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.screenshot({ path: 'test-results/personal-pin-360.png' })
+  await confirmar.click()
+  await expect(page.getByRole('button', { name: 'PIN nuevo 012399' })).toBeVisible()
+  const entra = async (pin: string) => (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) })).status
+  expect([await entra('908070'), await entra('012399')]).toEqual([401, 200])
+})
+
 test('un admin se genera un PIN nuevo: lo ve, lo copia y a los 10 s la app sale para que entre con él', async ({ browser }) => {
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
@@ -246,13 +281,11 @@ test('un admin se genera un PIN nuevo: lo ve, lo copia y a los 10 s la app sale 
   await enter(page, old)
   await page.getByRole('button', { name: 'Personal' }).click()
   await page.getByRole('row', { name: /Ana/ }).getByRole('button', { name: 'Editar' }).click()
-  await page.getByRole('button', { name: 'Generar PIN nuevo' }).click()
-  await expect(page.getByRole('dialog', { name: '¿Generar un PIN nuevo?' })).toBeVisible() // pide confirmar
-  await page.getByRole('dialog').getByRole('button', { name: 'Generar PIN nuevo' }).click()
-
-  const shown = page.getByLabel(/PIN generado/)
-  const pin = (await shown.textContent())!
+  await page.getByRole('button', { name: 'Generar PIN' }).click()
+  const pin = await page.getByLabel('PIN nuevo (6 números)').inputValue() // se ve en el campo, sin aplicar todavía
   expect(pin).toMatch(/^\d{6}$/)
+  await page.getByRole('button', { name: 'Confirmar PIN' }).click()
+  const shown = page.getByRole('button', { name: `PIN nuevo ${pin}` })
   expect(pin).not.toBe(old)
   await expect(page.getByRole('alert')).toContainText('la app se cerrará en')
   await page.waitForTimeout(4_000) // una sincronización no la cierra antes de tiempo
@@ -699,6 +732,19 @@ test('Facturación cabe sin deslizar de lado, con las acciones en íconos', asyn
   await enter(page, '111111')
   await page.getByRole('button', { name: 'Facturación' }).click()
   await expect(page.getByRole('row').filter({ hasText: 'Distribuidora' }).locator('.actions button')).toHaveCount(5)
+  // se encuentra por lo que uno recuerda de la venta, no solo por el número
+  const buscar = page.getByLabel('Buscar factura')
+  const filas = page.locator('.invoices tbody tr')
+  await buscar.fill('distribuidora m4 5000 espresso')
+  await expect(filas).toHaveCount(1)
+  await buscar.fill('distribuidora capuccino')
+  await expect(filas).toHaveCount(0)
+  await buscar.fill('distribuidora')
+  await page.getByLabel('Día').fill('2020-01-01')
+  await expect(filas).toHaveCount(0)
+  await page.getByRole('button', { name: 'Todos los días' }).click()
+  await expect(filas).toHaveCount(1)
+  await buscar.fill('')
   for (const width of [1280, 1101, 1024, 820, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.locator('.card.scroll').evaluate((e) => e.scrollWidth - e.clientWidth), `a ${width}px`).toBeLessThanOrEqual(0)
@@ -727,6 +773,18 @@ test('una caja por día: cerrada no se abre otra, un admin la reabre', async ({ 
   await page.screenshot({ path: 'test-results/cierre-celular.png' })
   await page.getByRole('row').filter({ has: page.getByRole('img', { name: 'Transferencia' }) }).first().click()
   await expect(page.getByText('Pagó en')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Eliminar cuenta' })).toHaveCount(0) // la caja ya se cerró
+  // el precio se corrige ahí mismo, sin buscar la factura; el número queda a la vista
+  const numero = await page.locator('.timeline b').innerText()
+  await page.getByRole('button', { name: 'Corregir precio' }).click()
+  const form = page.getByRole('dialog', { name: `Corregir precio · ${numero}` })
+  await expect(form).toContainText('La caja de esta venta ya se cerró')
+  await form.locator('input[type=number]').first().fill('4321')
+  await form.getByLabel('Motivo').fill('precio mal puesto')
+  await form.getByRole('button', { name: 'Guardar corrección' }).click()
+  await expect(page.locator('.kpi.total')).toHaveText('$ 4.321')
+  await expect(page.getByText('precio mal puesto')).toBeVisible()
+  await page.screenshot({ path: 'test-results/cuenta-corregida.png', fullPage: true })
   await page.getByRole('button', { name: '← Cierre de caja' }).click()
   await expect(page.getByRole('heading', { name: /^Cierre del/ })).toBeVisible()
   await page.getByRole('button', { name: '← Caja' }).click()
