@@ -192,6 +192,21 @@ test('sin red se pide, se cobra y hasta se recarga la página; al volver la red 
   await expect(page.getByText('no se pudieron guardar')).toHaveCount(0)
 })
 
+test('al entrar saluda por el nombre, el saludo se va solo y no sale al recargar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await enter(page, '111111')
+  const saludo = page.getByText('Te damos la bienvenida')
+  await expect(saludo).toBeVisible()
+  await expect(page.locator('.welcome')).toContainText('Dueño')
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: 'test-results/bienvenida.png' })
+  await expect(saludo).toHaveCount(0, { timeout: 3_000 })
+  await page.getByRole('button', { name: /^Mesa M1,/ }).click() // sigue el uso normal
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()
+  await expect(saludo).toHaveCount(0)
+})
+
 test('el admin crea a una persona y el sistema le genera el PIN', async ({ page }) => {
   await enter(page, '111111')
   await page.getByRole('button', { name: 'Personal' }).click()
@@ -203,7 +218,7 @@ test('el admin crea a una persona y el sistema le genera el PIN', async ({ page 
   await page.getByRole('button', { name: 'Listo' }).click()
   await page.getByRole('button', { name: 'Salir' }).click()
   await page.keyboard.type(pin)
-  await expect(page.getByText('Laura')).toBeVisible()
+  await expect(page.locator('.welcome')).toContainText('Laura')
 })
 
 test('quien perdió el acceso ya no entra sin red con su PIN viejo en la tablet', async ({ browser }) => {

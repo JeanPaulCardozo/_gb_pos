@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { APP_NAME, FULL_ACCESS, ROLE_LABEL, type Perm } from './config.ts'
-import { can, logout, openCash, useStore, useUi } from './store.ts'
+import { can, endWelcome, logout, openCash, useStore, useUi } from './store.ts'
 import { Armchair, ChartLine, ChefHat, EllipsisVertical, FileDown, FileText, Handshake, KeyRound, LogOut, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { Modal, PrintHost, SyncBanner, ThemeToggle, Toast } from './ui.tsx'
 import type { User } from './types.ts'
@@ -48,8 +48,19 @@ export default function App() {
   return user ? <Shell key={user.id} user={user} /> : <><Login /><Toast /></>
 }
 
+/** Saludo al entrar con el PIN (no al recargar la página): se va solo, o antes si se toca. */
+function Welcome({ name }: { name: string }) {
+  useEffect(() => { const t = setTimeout(endWelcome, 2000); return () => clearTimeout(t) }, [])
+  return (
+    <div className="welcome" role="status" onClick={endWelcome}>
+      <div><p className="muted">Te damos la bienvenida</p><div className="sign">{name}</div></div>
+    </div>
+  )
+}
+
 function Shell({ user }: { user: User }) {
   const s = useStore()
+  const { welcome } = useUi()
   const [nav, setNav] = useState<{ view: string; id?: string; cashId?: string }>({ view: 'mesas' })
   const go: Go = (view, id, cashId) => setNav({ view, id, cashId })
   const [more, setMore] = useState(false)
@@ -115,6 +126,7 @@ function Shell({ user }: { user: User }) {
           </div>
         </Modal>
       )}
+      {welcome && <Welcome name={user.name} />}
       <PrintHost />
       <Toast />
     </div>

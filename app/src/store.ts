@@ -39,7 +39,7 @@ let known: Record<string, { user: User; token: string; check: string }> = load(K
 let state: State = load(STATE_KEY, null) ?? empty()
 let ui: {
   user?: User; token?: string; ready: boolean; online: boolean; pending: number; waitingFor?: string; failed: Failed[]
-  print: Ticket[]; toast?: { msg: string; kind: 'ok' | 'error' }
+  print: Ticket[]; welcome?: boolean; toast?: { msg: string; kind: 'ok' | 'error' }
 } = { ready: !!state.settings.businessName, online: true, pending: outbox.length, failed: load(FAILED_KEY, []), print: [] }
 // localStorage, no sessionStorage: la sesión sigue abierta al cerrar la app o recargar; solo "Salir" la cierra.
 try { Object.assign(ui, JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { /* sin sesión */ }
@@ -348,7 +348,7 @@ async function knownByPin(pin: string) {
 }
 
 function start(user: User, token: string) {
-  setUi({ user, token, ready: !!state.settings.businessName })
+  setUi({ user, token, ready: !!state.settings.businessName, welcome: true })
   saveSession()
   // entrar con el PIN marca la entrada del turno (si ya había uno abierto, sigue ese)
   if (!state.attendance.some((a) => a.userId === user.id && !a.out)) set((d) => { d.attendance.push({ id: uid(), userId: user.id, in: now() }) })
@@ -374,6 +374,8 @@ export async function login(pin: string) {
     return k.user
   }
 }
+
+export const endWelcome = () => setUi({ welcome: false })
 
 /** endShift: solo el botón Salir termina el turno. Una sesión vencida, un PIN cambiado o un acceso quitado no lo cierran. */
 export function logout(endShift = false) {
