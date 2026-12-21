@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { cashSummary, money } from '../logic.ts'
+import { accountTotals, cashSummary, money } from '../logic.ts'
 import { can, closeCashSession, openCash, openCashSession, print, reopenCashSession, toast, useStore, useUi } from '../store.ts'
-import { Modal } from '../ui.tsx'
+import { Modal, PayIcon } from '../ui.tsx'
+import type { CashSession } from '../types.ts'
+import type { Go } from '../App.tsx'
+import { hhmm } from './Cuenta.tsx'
 
-export default function Caja() {
+export default function Caja({ closingId, go }: { closingId?: string; go: Go }) {
   const s = useStore()
   const { user } = useUi()
   const cash = openCash()
@@ -14,11 +17,14 @@ export default function Caja() {
   const [confirming, setConfirming] = useState(false)
   const name = (id?: string) => s.users.find((u) => u.id === id)?.name ?? '–'
 
-  const history = [...s.cashSessions].filter((c) => c.closedAt).reverse().slice(0, 15)
+  const history = [...s.cashSessions].filter((c) => c.closedAt).reverse()
+  const closing = history.find((c) => c.id === closingId)
 
   // una caja por día: la de hoy, si ya se cerró, se reabre; nunca se abre otra
   const todays = [...s.cashSessions].reverse().find((c) => new Date(c.openedAt).toDateString() === new Date().toDateString())
   const tryOpen = () => todays ? toast('Hoy ya se abrió y cerró la caja: no se puede abrir otra el mismo día', 'error') : openCashSession(Math.round(+base))
+
+  if (closing) return <Closing session={closing} go={go} />
 
   if (!cash && todays) return (
     <div className="stack" style={{ maxWidth: 800 }}>
@@ -113,17 +119,66 @@ export default function Caja() {
     return (
       <div className="card scroll">
         <h3>Cierres anteriores</h3>
-        <table>
-          <thead><tr><th>Fecha</th><th className="num">Base</th><th className="num">Ventas</th><th className="num">Esperado</th><th className="num">Contado</th><th className="num">Diferencia</th></tr></thead>
+        <p className="muted">Toca un cierre para ver sus cuentas.</p>
+        <table className="oneline">
+          <thead><tr><th>Fecha</th><th className="num wide">Base</th><th className="num">Ventas</th><th className="num wide">Esperado</th><th className="num">Contado</th><th className="num">Diferencia</th></tr></thead>
           <tbody>
             {history.map((h) => {
               const x = cashSummary(h.id, h.base, s.invoices)
               const d = (h.countedCash ?? 0) - x.expectedCash
-              return <tr key={h.id}><td>{new Date(h.openedAt).toLocaleDateString('es-CO')}</td><td className="num">{money(h.base)}</td><td className="num">{money(x.sales)}</td><td className="num">{money(x.expectedCash)}</td><td className="num">{money(h.countedCash ?? 0)}</td><td className={`num ${d < 0 ? 'neon' : ''}`}>{money(d)}</td></tr>
+              return <tr key={h.id} onClick={() => go('caja', h.id)}><td><button className="link">{new Date(h.openedAt).toLocaleDateString('es-CO')}</button></td><td className="num wide">{money(h.base)}</td><td className="num">{money(x.sales)}</td><td className="num wide">{money(x.expectedCash)}</td><td className="num">{money(h.countedCash ?? 0)}</td><td className={`num ${d < 0 ? 'bad-text' : ''}`}>{money(d)}</td></tr>
             })}
           </tbody>
         </table>
       </div>
     )
   }
+}
+
+/** Un cierre: cómo cuadró y las cuentas que se cobraron o anularon en esa caja. */
+function Closing({ session: c, go }: { session: CashSession; go: Go }) {
+  const s = useStore()
+  const name = (id?: string) => s.users.find((u) => u.id === id)?.name ?? '–'
+  const when = (iso: string) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
+  const sum = cashSummary(c.id, c.base, s.invoices)
+  const diff = (c.countedCash ?? 0) - sum.expectedCash
+  const rows = [
+    ...s.invoices.filter((i) => i.cashSessionId === c.id).map((i) => ({ id: i.accountId, table: i.tableName, at: i.at, lines: i.lines, payments: i.payments, total: i.total, voided: i.voided })),
+    // las anuladas antes de cobrar no tienen factura: son de esta caja por la hora
+    ...s.accounts.filter((a) => a.status === 'void' && a.lines.length && a.closedAt! >= c.openedAt && a.closedAt! <= c.closedAt!)
+      .map((a) => ({ id: a.id, table: s.tables.find((t) => t.id === a.tableId)?.name ?? '?', at: a.closedAt!, lines: a.lines, payments: [], total: accountTotals(a, s.convenios, s.settings.taxRate).total, voided: true })),
+  ].sort((x, y) => y.at.localeCompare(x.at))
+  const Kpi = ({ label, value, bad }: { label: string; value: number; bad?: boolean }) => <div className="card"><div className="muted">{label}</div><div className={`kpi ${bad ? 'bad-text' : ''}`}>{money(value)}</div></div>
+
+  return (
+    <div className="stack" style={{ maxWidth: 900 }}>
+      <div className="row"><button className="ghost" onClick={() => go('caja')}>← Caja</button><h1 style={{ margin: 0 }}>Cierre del {new Date(c.openedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' })}</h1></div>
+      <p className="muted" style={{ margin: 0 }}>Abrió {name(c.openedBy)} · {when(c.openedAt)}<br />Cerró {name(c.closedBy)} · {when(c.closedAt!)}{c.note && <><br />Nota: {c.note}</>}</p>
+      <div className="grid closing">
+        <Kpi label="Ventas" value={sum.sales} />
+        <Kpi label="Base" value={c.base} />
+        <Kpi label="Efectivo esperado" value={sum.expectedCash} />
+        <Kpi label="Efectivo contado" value={c.countedCash ?? 0} />
+        <Kpi label="Diferencia" value={diff} bad={diff < 0} />
+      </div>
+      <div className="card row">{Object.entries(sum.byMethod).map(([m, v]) => <span key={m} className="row grow"><span aria-hidden><PayIcon method={m} size={26} /></span>{m}<b>{money(v)}</b></span>)}{!sum.sales && <span className="muted">Sin ventas en esta caja.</span>}</div>
+      <div className="card scroll">
+        <h3>Cuentas ({rows.length})</h3>
+        <table className="oneline">
+          <thead><tr><th>Mesa</th><th>Hora</th><th className="wide">Productos</th><th>Pago</th><th className="num">Total</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} onClick={() => go('cuenta', r.id, c.id)}>
+                <td><button className="link">{r.table}</button></td>
+                <td>{hhmm(r.at)}</td>
+                <td className="wide products">{r.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}</td>
+                <td>{r.voided ? <span className="pill bad">anulada</span> : [...new Set(r.payments.map((p) => p.method))].map((m) => <PayIcon key={m} method={m} />)}</td>
+                <td className="num">{money(r.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
 }

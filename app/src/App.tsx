@@ -38,7 +38,8 @@ const ESSENTIAL = ['mesas', 'cuentas', 'caja', 'ajustes']
 
 const MINI_KEY = 'mc-menu-mini'
 
-export type Go = (view: string, accountId?: string) => void
+/** id: la cuenta, o el cierre de caja si view es 'caja'. cashId: cierre al que vuelve el detalle de una cuenta. */
+export type Go = (view: string, id?: string, cashId?: string) => void
 
 export default function App() {
   const { user, ready, online } = useUi()
@@ -49,8 +50,8 @@ export default function App() {
 
 function Shell({ user }: { user: User }) {
   const s = useStore()
-  const [nav, setNav] = useState<{ view: string; accountId?: string }>({ view: 'mesas' })
-  const go: Go = (view, accountId) => setNav({ view, accountId })
+  const [nav, setNav] = useState<{ view: string; id?: string; cashId?: string }>({ view: 'mesas' })
+  const go: Go = (view, id, cashId) => setNav({ view, id, cashId })
   const [more, setMore] = useState(false)
   // menú minimizado: solo íconos, para que la sección ocupe el ancho; la elección queda en este navegador
   const [mini, setMini] = useState(() => localStorage.getItem(MINI_KEY) === '1')
@@ -87,12 +88,12 @@ function Shell({ user }: { user: User }) {
           </div>
         </div>
       </nav>
-      <main key={view + (nav.accountId ?? '')} className="page">
+      <main key={view + (nav.id ?? '')} className="page">
         <SyncBanner />
         {view === 'mesas' && <Mesas go={go} />}
-        {view === 'cuenta' && nav.accountId && <Cuenta accountId={nav.accountId} go={go} />}
+        {view === 'cuenta' && nav.id && <Cuenta accountId={nav.id} cashId={nav.cashId} go={go} />}
         {view === 'cuentas' && <Cuentas go={go} />}
-        {view === 'caja' && <Caja />}
+        {view === 'caja' && <Caja closingId={nav.id} go={go} />}
         {view === 'menu' && <Menu />}
         {view === 'inventario' && <Inventario />}
         {view === 'compras' && <Compras />}

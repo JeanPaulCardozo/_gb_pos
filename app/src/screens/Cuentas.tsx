@@ -1,22 +1,14 @@
-import { useRef, useState, type TouchEvent } from 'react'
-import { Banknote, CreditCard, FileDown, Smartphone } from 'lucide-react'
+import { useState } from 'react'
+import { FileDown } from 'lucide-react'
 import { accountTotals, money, paid } from '../logic.ts'
 import { can, downloadClosedAccounts, useStore, useUi } from '../store.ts'
-import { Modal } from '../ui.tsx'
+import { Modal, PayIcon, useSwipe } from '../ui.tsx'
 import type { Account } from '../types.ts'
 import type { Go } from '../App.tsx'
 import { hhmm, minutes } from './Cuenta.tsx'
 
 // Al volver de un detalle se sigue en la misma pestaña, día (sin día = hoy) y tipo de pago.
 const last: { tab: 'abiertas' | 'cerradas'; day?: string; method: string } = { tab: 'abiertas', method: '' }
-
-/** Se distinguen por forma y color: billete verde = efectivo, celular azul = transferencia, tarjeta = lo demás. */
-function PayIcon({ method }: { method: string }) {
-  const I = method === 'Efectivo' ? Banknote : /transfer|nequi|daviplata/i.test(method) ? Smartphone : CreditCard
-  const color = I === Banknote ? 'var(--ok)' : I === Smartphone ? 'var(--pending)' : 'var(--accent-text)'
-  // relleno suave del mismo color: se reconoce por la mancha de color, no solo por el borde
-  return <I size={22} color={color} fill={color} fillOpacity={0.28} strokeWidth={2.2} role="img" aria-label={method}><title>{method}</title></I>
-}
 
 export default function Cuentas({ go }: { go: Go }) {
   const s = useStore()
@@ -41,18 +33,10 @@ export default function Cuentas({ go }: { go: Go }) {
   const amount = (a: Account) => tab === 'cerradas' && method ? paid(payments(a).filter((p) => p.method === method)) : accountTotals(a, s.convenios, s.settings.taxRate).total
   const total = list.reduce((x, a) => x + (isVoid(a) ? 0 : amount(a)), 0)
 
-  // deslizar con el dedo cambia de pestaña; si el gesto es más vertical que horizontal, es scroll
-  const from = useRef({ x: 0, y: 0 })
-  const onTouchStart = (e: TouchEvent) => { from.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
-  const onTouchEnd = (e: TouchEvent) => {
-    const dx = e.changedTouches[0].clientX - from.current.x, dy = e.changedTouches[0].clientY - from.current.y
-    if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return
-    e.preventDefault() // el dedo se levanta sobre una fila: que no cuente como toque
-    setTab(dx < 0 ? 'cerradas' : 'abiertas')
-  }
+  const swipe = useSwipe((d) => setTab(d > 0 ? 'cerradas' : 'abiertas'))
 
   return (
-    <div className="stack swipe" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className="stack swipe" {...swipe}>
       <div className="row spread">
         <div><h1>Cuentas</h1><p className="muted" style={{ margin: 0 }}>Seguimiento de cada cuenta: cuándo se abrió, cuándo se envió y cuándo se cerró.</p></div>
         <div className="row">

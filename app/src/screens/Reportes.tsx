@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, ImageDown, Lightbulb, Trophy } from 'lucide-react'
 import { exportPng } from '../exportPng.ts'
 import { cashSummary, money, recipeCost } from '../logic.ts'
 import { toast, useStore } from '../store.ts'
-import { Bars, Columns, Trend } from '../ui.tsx'
+import { Bars, Columns, Trend, useSwipe } from '../ui.tsx'
 import type { Invoice } from '../types.ts'
 
 // Como un tablero de Power BI: se elige la escala (día, semana o mes) y el periodo, cada KPI se compara con el periodo
@@ -58,6 +58,15 @@ export default function Reportes() {
   const [start, setStart] = useState(() => startOf(new Date(), 'semana'))
   const [productId, setProductId] = useState('')
   const [tab, setTab] = useState<Section>('resumen')
+  const tabs = useRef<HTMLElement>(null)
+  const swipe = useSwipe((d) => setTab((t) => SECTIONS[SECTIONS.findIndex((x) => x[0] === t) + d]?.[0] ?? t))
+  useEffect(() => { // al cambiar de sección: su pestaña queda a la vista y la sección empieza desde arriba
+    if (!tabs.current?.offsetHeight) return // en el computador no hay pestañas
+    const sec = section.current!.querySelector('.rep-sec.on')!
+    if (sec.getBoundingClientRect().top < tabs.current.getBoundingClientRect().bottom) sec.scrollIntoView()
+    const on = tabs.current.querySelector<HTMLElement>('[aria-pressed=true]')!
+    tabs.current.scrollLeft = on.offsetLeft - (tabs.current.clientWidth - on.offsetWidth) / 2
+  }, [tab])
   const end = shift(start, scale, 1)
   const isCurrent = new Date() < end
   // un periodo en curso se compara con el mismo tramo del anterior (ej. lunes a miércoles contra lunes a miércoles)
@@ -223,7 +232,7 @@ export default function Reportes() {
   }
 
   return (
-    <div className="stack reportes" ref={section}>
+    <div className="stack swipe reportes" ref={section} {...swipe}>
       <div className="row spread">
         <h1>Reportes</h1>
         <div className="row">
@@ -239,7 +248,7 @@ export default function Reportes() {
           onChange={(e) => e.target.value && go(scale, new Date(`${e.target.value}T12:00`))} />
         {!isCurrent && <button className="sm no-export" onClick={() => go(scale, new Date())}>Ir a hoy</button>}
       </div>
-      <nav className="rep-tabs no-export" aria-label="Secciones del reporte">
+      <nav ref={tabs} className="rep-tabs pan no-export" aria-label="Secciones del reporte">
         {SECTIONS.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
       </nav>
 
@@ -323,7 +332,7 @@ export default function Reportes() {
             })}
           </div>
         </div>
-        <div className="card scroll">
+        <div className="card scroll pan">
           <h3>Rentabilidad por producto</h3>
           <table className="rentab">
             <thead><tr><th>Producto</th><th className="num">Unid.</th><th className="num">Ventas</th><th className="num wide">Costo</th><th className="num">Margen</th></tr></thead>
@@ -342,7 +351,7 @@ export default function Reportes() {
           <h3>Cuándo se vende</h3>
           <p className="muted" style={{ margin: 0 }}>Promedio de ventas por día de la semana y hora, en las últimas 8 semanas. Más oscuro = más ventas.</p>
           {usedHours.length ? (
-            <div className="scroll">
+            <div className="scroll pan">
               <table className="heat" aria-label="Ventas promedio por día y hora">
                 <thead><tr><th />{usedHours.map((h) => <th key={h}>{h}</th>)}</tr></thead>
                 <tbody>{WEEK.map((d, w) => <tr key={d}><th>{d}</th>{usedHours.map((h) => {
@@ -364,7 +373,7 @@ export default function Reportes() {
           <div className="card"><h3>Por método de pago</h3><Bars data={sorted(byMethod)} /></div>
           <div className="card"><h3>Por mesero (quien abrió la cuenta)</h3><Bars data={sorted(byWaiter)} /></div>
         </div>
-        <div className="card scroll">
+        <div className="card scroll pan">
           <h3>Anulaciones</h3>
           <table>
             <thead><tr><th>Fecha</th><th>Mesa</th><th>Detalle</th><th>Motivo</th><th>Pidió</th><th>Autorizó</th><th className="num">Valor</th></tr></thead>

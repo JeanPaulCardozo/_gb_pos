@@ -6,5 +6,5 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   base: './',
   plugins: [react()],
-  server: { proxy: { '/api': { target: 'http://localhost:8001', rewrite: (p) => p.replace(/^\/api/, '') } } },
+  server: { proxy: { '/api': { target: `http://localhost:${8001 + Number(process.env.E2E_SLOT ?? 0)}`, rewrite: (p) => p.replace(/^\/api/, '') } } },
 })

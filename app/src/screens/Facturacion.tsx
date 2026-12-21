@@ -1,8 +1,13 @@
 import { useState } from 'react'
+import { Ban, Mail, Paperclip, Pencil, Printer, type LucideIcon } from 'lucide-react'
 import { money } from '../logic.ts'
 import { can, correctInvoice, invoiceTicket, print, toast, useStore, useUi, voidInvoice } from '../store.ts'
 import type { Invoice } from '../types.ts'
 import { AuthPrompt, Modal, Proof, VoidReasons } from '../ui.tsx'
+
+const Action = ({ icon: I, label, danger, onClick }: { icon: LucideIcon; label: string; danger?: boolean; onClick: () => void }) => (
+  <button className={`icon ${danger ? 'danger' : ''}`} aria-label={label} title={label} onClick={onClick}><I size={18} aria-hidden /></button>
+)
 
 export default function Facturacion() {
   const s = useStore()
@@ -18,17 +23,13 @@ export default function Facturacion() {
   return (
     <div className="stack">
       <h1>Facturación</h1>
-      <div className="card muted">
-        Cada venta genera su documento electrónico: <b>tiquete POS</b> para consumidor final o <b>factura electrónica</b> cuando el cliente da NIT/cédula y correo.
-        En el demo el envío a la DIAN y el correo son simulados; quedan guardados aquí como constancia. Resolución, prefijo y NIT en Ajustes.
-      </div>
       <div className="row">
         <input className="grow" placeholder="Buscar número, cliente o documento…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="">Todos</option><option value="POS">Tiquete POS</option><option value="FE">Factura electrónica</option></select>
       </div>
       <div className="card scroll">
-        <table>
-          <thead><tr><th>Número</th><th>Fecha</th><th>Tipo</th><th>Cliente</th><th>Mesa</th><th className="num">Total</th><th /></tr></thead>
+        <table className="invoices">
+          <thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th className="num">Total</th><th /></tr></thead>
           <tbody>
             {list.map((i) => (
               <tr key={i.id} style={{ opacity: i.voided ? 0.5 : 1 }}>
@@ -36,23 +37,25 @@ export default function Facturacion() {
                   <VoidReasons accountId={i.accountId} />
                   {i.corrections?.map((c) => <div key={c.at} className="muted" style={{ fontSize: '.85rem' }}>Precio corregido, antes {money(c.total)}: <b>{c.reason}</b><br />Pidió {name(c.requestedBy)} · autorizó {name(c.by)}</div>)}
                 </td>
-                <td>{new Date(i.at).toLocaleString('es-CO')}</td>
-                <td><span className={`pill ${i.kind === 'FE' ? 'gold' : ''}`}>{i.kind === 'FE' ? 'Electrónica' : 'POS'}</span></td>
-                <td>{i.customer ? <>{i.customer.name}<br /><span className="muted">{i.customer.docType} {i.customer.doc} · {i.customer.email}</span></> : <span className="muted">Consumidor final</span>}</td>
-                <td>{i.tableName}</td>
+                <td>{new Date(i.at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · {i.tableName}</td>
+                <td className={i.customer ? 'client' : 'client none'}>{i.customer ? <>{i.customer.name} <span className="pill gold">electrónica</span><br /><span className="muted">{i.customer.docType} {i.customer.doc} · {i.customer.email}</span></> : <span className="muted">Consumidor final</span>}</td>
                 <td className="num">{money(i.total)}</td>
-                <td className="row">
-                  <button className="sm" onClick={() => print(invoiceTicket(i))}>Ver / imprimir</button>
-                  {i.payments.some((p) => /transfer/i.test(p.method)) && <button className="sm" onClick={() => setProof(i.accountId)}>Comprobante</button>}
-                  {i.customer && <button className="sm" onClick={() => toast(`Reenviada a ${i.customer!.email} (simulado)`)}>Reenviar</button>}
-                  {!i.voided && i.number !== 'PROVISIONAL' && <button className="sm" onClick={() => setCorrecting(i)}>Corregir precio</button>}
-                  {!i.voided && can(user?.role, 'anular') && <button className="sm danger" onClick={() => setVoiding(i.id)}>Anular</button>}
-                </td>
+                <td><div className="actions">
+                  <Action icon={Printer} label="Ver / imprimir" onClick={() => print(invoiceTicket(i))} />
+                  {i.payments.some((p) => /transfer/i.test(p.method)) && <Action icon={Paperclip} label="Comprobante" onClick={() => setProof(i.accountId)} />}
+                  {i.customer && <Action icon={Mail} label="Reenviar" onClick={() => toast(`Reenviada a ${i.customer!.email} (simulado)`)} />}
+                  {!i.voided && i.number !== 'PROVISIONAL' && <Action icon={Pencil} label="Corregir precio" onClick={() => setCorrecting(i)} />}
+                  {!i.voided && can(user?.role, 'anular') && <Action icon={Ban} label="Anular" danger onClick={() => setVoiding(i.id)} />}
+                </div></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="muted" style={{ fontSize: '.85rem' }}>
+        Cada venta genera su documento electrónico: <b>tiquete POS</b> para consumidor final o <b>factura electrónica</b> cuando el cliente da NIT/cédula y correo.
+        En el demo el envío a la DIAN y el correo son simulados; quedan guardados aquí como constancia. Resolución, prefijo y NIT en Ajustes.
+      </p>
       {proof && <Modal title="Comprobante de la transferencia" onClose={() => setProof(undefined)}><Proof accountId={proof} /></Modal>}
       {correcting && <CorrectForm invoice={correcting} onClose={() => setCorrecting(undefined)} />}
       {voiding && <AuthPrompt title="Anular factura (nota crédito)" onClose={() => setVoiding(undefined)} onOk={async (reason, pin) => { await voidInvoice(voiding, reason, pin); toast('Factura anulada') }} />}

@@ -14,4 +14,4 @@ with create_engine(os.environ['DATABASE_URL']).begin() as c:
 "
 uv run alembic upgrade head
 uv run python -m maldita_conducta_api.seed
-exec uv run uvicorn maldita_conducta_api.main:app --port 8001
+exec uv run uvicorn maldita_conducta_api.main:app --port $((8001 + ${E2E_SLOT:-0}))
