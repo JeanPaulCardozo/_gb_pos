@@ -226,6 +226,9 @@ export function Bars({ data, format = money }: { data: [string, number][]; forma
   )
 }
 
+/** El número con que la venta aparece en Facturación, junto a la mesa en las listas de cuentas. */
+export const InvoiceNumber = ({ number }: { number?: string }) => (number ? <small className="inv-no">{number}</small> : null)
+
 /** Deslizar con el dedo cambia de pestaña: 1 = la siguiente, -1 = la anterior. Más vertical que horizontal es scroll. */
 export function useSwipe(onSwipe: (dir: 1 | -1) => void) {
   const from = useRef<{ x: number; y: number } | undefined>()

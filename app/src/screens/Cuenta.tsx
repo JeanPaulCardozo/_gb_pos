@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CircleCheck, CreditCard, Paperclip, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
+import { Camera, CircleCheck, CreditCard, Paperclip, Pencil, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
 import { AuthPrompt, CatIcon, isPdf, Modal, payColor, PayIcon, Proof, readProof, VoidReasons } from '../ui.tsx'
 import type { Go } from '../App.tsx'
+import { CorrectForm, Corrections } from './Facturacion.tsx'
 
 export const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '–')
 export const minutes =(from: string, to?: string) => Math.round(((to ? +new Date(to) : Date.now()) - +new Date(from)) / 60000)
@@ -19,6 +20,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
   const [voiding, setVoiding] = useState<string | 'all'>()
   const [splitting, setSplitting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [correcting, setCorrecting] = useState(false)
   const [paying, setPaying] = useState<false | 'normal' | 'quick'>(false)
   // una cuenta que se abrió y se dejó sin nada no debe dejar la mesa ocupada
   useEffect(() => () => closeEmpty(accountId), [accountId])
@@ -59,6 +61,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
       </div>
 
       <div className="timeline" aria-label="Seguimiento de la cuenta">
+        {invoice && <span><small>Factura</small><b>{invoice.number}</b></span>}
         <span><small>Abierta</small>{hhmm(a.openedAt)} · {userName(a.openedBy)}</span>
         <span><small>Último envío</small>{hhmm(lastSent)}</span>
         <span><small>{a.status === 'void' ? 'Anulada' : 'Cerrada'}</small>{a.closedAt ? `${hhmm(a.closedAt)} · ${userName(a.closedBy)}` : '–'}</span>
@@ -112,6 +115,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
           </div>
 
           <VoidReasons accountId={a.id} />
+          {invoice && <Corrections invoice={invoice} />}
 
           <label className="row">Convenio
             <select className="grow" value={a.convenioId ?? ''} disabled={!isOpen} onChange={(e) => setConvenio(a.id, e.target.value || undefined)}>
@@ -155,6 +159,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
               ? <button className="sm" onClick={() => { closeEmpty(a.id); go('mesas') }}>Cerrar cuenta vacía y liberar mesa</button>
               : <button className="danger sm" onClick={() => setVoiding('all')}>Anular cuenta completa</button>}
           </>}
+          {invoice && !voided && invoice.number !== 'PROVISIONAL' && can(user?.role, 'facturacion') && <button onClick={() => setCorrecting(true)}><Pencil size={18} aria-hidden /> Corregir precio</button>}
           {!isOpen && active.length > 0 && <button onClick={() => preBill(a.id)}><Printer size={18} /> Reimprimir detalle</button>}
           {can(user?.role, 'ajustes') && a.lines.length > 0 && inOpenCash && <button className="ghost danger sm" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden /> Eliminar cuenta</button>}
         </aside>
@@ -183,6 +188,7 @@ export default function Cuenta({ accountId, cashId, go }: { accountId: string; c
           </div>
         </Modal>
       )}
+      {correcting && invoice && <CorrectForm invoice={invoice} onClose={() => setCorrecting(false)} />}
       {splitting && <SplitModal accountId={a.id} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); go('cuenta', id) }} />}
       {paying && <PayModal accountId={a.id} total={t.total} quick={paying === 'quick'} onClose={() => setPaying(false)} onPaid={() => { setPaying(false); toast(`Mesa ${table?.name}: cuenta cerrada`); go('mesas') }} />}
     </div>

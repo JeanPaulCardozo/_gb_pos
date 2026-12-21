@@ -182,12 +182,12 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
   .invoices td.num { grid-area: 1 / 2; font-weight: 700; }
   .invoices td:nth-child(2) { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
   .invoices .client { grid-column: 1 / -1; font-size: .9rem; overflow-wrap: anywhere; }
-  .invoices .client.none { display: none; }
   .invoices td:last-child { grid-column: 1 / -1; }
   .actions { justify-content: flex-start; margin-top: .3rem; }
   .actions .icon { width: 44px; min-height: 44px; }
 }
 .oneline .products { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.inv-no { color: var(--muted); font-size: .8rem; margin-left: .5rem; }
 .oneline .narrow { display: none; }
 .oneline svg { vertical-align: middle; }
 .oneline tbody tr { cursor: pointer; }
@@ -393,6 +393,8 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
 @media (max-width: 640px) {
   .oneline .wide { display: none; } /* está en el detalle */
   .oneline .narrow { display: inline-flex; }
+  .inv-no { display: block; margin: 0; font-size: .72rem; white-space: normal; max-width: 5.2rem; line-height: 1.15; }
+  .search { flex-basis: 100%; }
   .oneline { font-size: .85rem; }
   .oneline td, .oneline th { padding-inline: .3em; }
   .backdrop { place-items: end stretch; padding: 0; }
