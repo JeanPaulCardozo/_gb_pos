@@ -395,10 +395,23 @@ button.icon { width: 40px; min-height: 40px; padding: 0; flex: none; }
 
 /* saludo al entrar: cubre todo desde el primer cuadro (sin fundido de entrada, que dejaría ver la app antes) y se desvanece al final; quien lo quita es el temporizador de Welcome */
 .welcome { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; padding: 1rem; text-align: center; cursor: pointer;
-  background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 60%), var(--bg); animation: welcome 2.5s ease-in-out forwards; }
+  background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 60%), var(--bg); animation: welcome 2.8s ease-in forwards; }
 .welcome p { font-size: 1.3rem; margin: .8rem 0; }
 .welcome .sign { overflow-wrap: anywhere; line-height: 1.05; }
-@keyframes welcome { 0%, 85% { opacity: 1 } 100% { opacity: 0 } }
+/* el fondo es opaco desde el primer cuadro; lo que se mueve es el texto: cada línea sube y se enfoca, una tras otra */
+.welcome > div > * { animation: welcome-in .7s var(--ease) both, welcome-out .4s ease-in 2.3s forwards; }
+.welcome > div > :nth-child(1) { animation-delay: .1s, 2.3s; }
+.welcome > div > :nth-child(2) { animation: welcome-name .9s var(--ease) .25s both, welcome-out .4s ease-in 2.35s forwards; }
+.welcome > div > :nth-child(3) { animation-delay: .45s, 2.4s; }
+/* al final el fondo se desvanece y deja ver la app */
+@keyframes welcome { 0%, 88% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes welcome-in { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
+/* el nombre llega un poco más grande y abierto, y se enciende como el letrero */
+@keyframes welcome-name { from { opacity: 0; transform: scale(.9); letter-spacing: .3em; text-shadow: none; filter: blur(8px); } }
+@keyframes welcome-out { to { opacity: 0; transform: translateY(-10px); } }
+.welcome.leaving { animation: welcome-leave .26s ease-in forwards; }
+.welcome.leaving > div > * { animation: welcome-out .2s ease-in forwards; }
+@keyframes welcome-leave { to { opacity: 0; } }
 /* Modal: centrado en pantallas grandes; en celular es una hoja que sube desde abajo, donde está el pulgar,
    y sale por el mismo camino. El fondo se oscurece para enfocar la tarea. */
 .backdrop { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 50; padding: 1rem; animation: fade .25s ease-out; }

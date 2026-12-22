@@ -218,6 +218,12 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const)
     expect(seen.length).toBeGreaterThan(5)
     expect(Math.min(...seen)).toBe(1) // nunca se vio la app antes ni a través del saludo
     await expect(saludo).toHaveCount(0, { timeout: 4_000 })
+    // tocarlo lo quita antes, con su transición: la app queda lista enseguida
+    await page.getByRole('button', { name: 'Más opciones' }).click()
+    await page.getByRole('button', { name: 'Salir y terminar turno' }).click()
+    await page.keyboard.type('111111')
+    await saludo.click()
+    await expect(saludo).toHaveCount(0, { timeout: 1_000 })
     await page.getByRole('button', { name: /^Mesa M1,/ }).click() // sigue el uso normal
     await page.reload()
     await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeVisible()

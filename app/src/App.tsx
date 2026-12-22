@@ -50,10 +50,14 @@ export default function App() {
 
 /** Saludo al entrar con el PIN (no al recargar la página): se va solo, o antes si se toca. */
 function Welcome({ name }: { name: string }) {
-  useEffect(() => { const t = setTimeout(endWelcome, 2500); return () => clearTimeout(t) }, [])
+  const [leaving, setLeaving] = useState(false)
+  // 2,8 s = las líneas entran (≈1,1 s), se leen y salen; el CSS lleva el mismo reloj
+  useEffect(() => { const t = setTimeout(endWelcome, 2800); return () => clearTimeout(t) }, [])
+  // tocarlo no lo corta en seco: sale con una transición corta
+  const skip = () => { if (!leaving) { setLeaving(true); setTimeout(endWelcome, 260) } }
   const h = new Date().getHours()
   return (
-    <div className="welcome" role="status" onClick={endWelcome}>
+    <div className={`welcome ${leaving ? 'leaving' : ''}`} role="status" onClick={skip}>
       <div><p>{h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 18 ? 'Buenas tardes' : 'Buenas noches'}</p><div className="sign">{name}</div><p>Suerte en este inicio de turno</p></div>
     </div>
   )
