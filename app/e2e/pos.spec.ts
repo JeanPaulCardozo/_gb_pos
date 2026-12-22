@@ -44,7 +44,7 @@ const confirmPay = async (page: Page) => {
   await page.getByRole('group', { name: 'Método del pago 1' }).waitFor()
   for (const g of await page.getByRole('group', { name: /^Método del pago/ }).all())
     if (!(await g.locator('[aria-pressed=true]').count())) await g.getByRole('button', { name: 'Efectivo' }).click()
-  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  await page.getByRole('button', { name: /^Cobrar \$/ }).click()
   await page.getByRole('button', { name: /Sí, confirmar pago/ }).click()
 }
 const product = (page: Page, name: string) => page.locator('button.prod', { hasText: name })
@@ -76,6 +76,7 @@ test('el mesero pide, envía y cobra; la mesa queda libre', async ({ page }) => 
   await expect(page.getByText('3001234567')).toBeVisible()
   await expect(page.getByText(/Pide al cliente transferir/)).toBeVisible()
   await method1.getByRole('button', { name: 'Efectivo' }).click()
+  await page.getByRole('button', { name: 'Dividir el pago' }).click() // un nivel más adentro
   await page.getByRole('button', { name: '2 partes' }).click()
   await confirmPay(page)
   await expect(page.getByRole('status')).toHaveText('Mesa M1: cuenta cerrada')
@@ -711,22 +712,28 @@ test('cobrar pide confirmar el tipo de pago, y volver no cierra la cuenta', asyn
   await page.getByRole('button', { name: 'Cobrar ya, sin comanda' }).first().click()
   const metodo = page.getByRole('group', { name: 'Método del pago 1' })
   await expect(metodo.locator('[aria-pressed=true]')).toHaveCount(0) // nada marcado: hay que elegir
-  await expect(page.getByRole('button', { name: 'Elige el tipo de pago' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Elige cómo paga' })).toBeDisabled()
+  // solo lo común a la vista: dividir queda adentro y el botón de cobrar se ve sin desplazarse
+  await expect(page.getByRole('button', { name: '2 partes' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Elige cómo paga' })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: 'test-results/pago-sin-elegir.png' })
   await metodo.getByRole('button', { name: 'Efectivo' }).click()
   await page.getByLabel('Efectivo recibido').fill('3000')
-  await expect(page.getByRole('button', { name: 'Revisar y cerrar cuenta' })).toBeDisabled() // recibió menos de lo que debe
+  await expect(page.getByRole('button', { name: /^Cobrar \$/ })).toBeDisabled() // recibió menos de lo que debe
   await page.getByLabel('Efectivo recibido').fill('20000')
   await page.screenshot({ path: 'test-results/pago-metodos.png' })
-  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  await page.getByRole('button', { name: /^Cobrar \$/ }).click()
   const aviso = page.getByRole('dialog', { name: '¿Cerrar esta cuenta?' })
   await expect(aviso).toContainText('Revisa el tipo de pago')
   await expect(aviso.locator('.pay-check')).toContainText('Efectivo')
   await expect(aviso).toContainText('Cambio $ 15.000')
+  // un doble toque en Cobrar no aprueba el aviso sin leerlo
+  await aviso.getByRole('button', { name: /^Sí, confirmar/ }).click({ force: true })
+  await expect(aviso).toBeVisible()
   await page.screenshot({ path: 'test-results/pago-confirmar.png' })
   await aviso.getByRole('button', { name: 'Volver y corregir' }).click()
   await metodo.getByRole('button', { name: 'Transferencia' }).click()
-  await page.getByRole('button', { name: 'Revisar y cerrar cuenta' }).click()
+  await page.getByRole('button', { name: /^Cobrar \$/ }).click()
   await expect(aviso.locator('.pay-check')).toContainText('Transferencia')
   await expect(aviso).toContainText('Sin comprobante adjunto')
   await aviso.getByRole('button', { name: /Sí, confirmar pago/ }).click()

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CreditCard, Paperclip, Pencil, Printer, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
+import { Camera, CreditCard, Paperclip, Pencil, Printer, Split, Trash2, TriangleAlert, X, Zap } from 'lucide-react'
 import { accountTotals, fold, money, paid, splitEven } from '../logic.ts'
 import { can, addLine, closeEmpty, deleteAccount, moveLines, openAccount, openCash, openCashSession, pay, preBill, remaining, renameAccount, saveProof, sendOrder, setConvenio, toast, updatePending, useStore, useUi, voidAccount, voidLine } from '../store.ts'
 import type { Customer, Payment, Product } from '../types.ts'
@@ -224,6 +224,10 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
   const account = accounts.find((a) => a.id === accountId)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [splitting, setSplitting] = useState(false)
+  // la confirmación ignora toques por un instante: un doble toque en Cobrar no la aprueba sin leerla
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { setArmed(false); if (!confirming) return; const t = setTimeout(() => setArmed(true), 450); return () => clearTimeout(t) }, [confirming])
   const methods = settings.paymentMethods
   const [payments, setPayments] = useState<Payment[]>([{ method: '', amount: total }]) // sin método: quien cobra lo elige siempre
   const [received, setReceived] = useState(0)
@@ -271,7 +275,7 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
         ))}
         {cashDue > 0 && <div className="row spread"><span>{received ? `Recibido ${money(received)}` : 'Efectivo exacto, sin cambio'}</span>{received > 0 && <b>Cambio {money(received - cashDue)}</b>}</div>}
         {transfer && <span>{photo ? 'Comprobante adjunto.' : <b className="bad-text">Sin comprobante adjunto.</b>} Verifica que la transferencia ya llegó.</span>}
-        <button className="primary" disabled={busy} onClick={submit}>Sí, confirmar pago {money(total)}</button>
+        <button className="primary" disabled={busy} aria-disabled={!armed} onClick={() => armed && submit()}>Sí, confirmar pago {money(total)}</button>
         <button disabled={busy} onClick={() => setConfirming(false)}>Volver y corregir</button>
       </div>
     </Modal>
@@ -282,11 +286,12 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
       <div className="stack">
         {payments.map((p, i) => (
           <div key={i} className="stack pay-row">
-            <h3 style={{ margin: 0 }}>{payments.length > 1 ? `Pago ${i + 1}: ¿cómo paga?` : '¿Cómo paga el cliente?'}</h3>
+            <h3 style={{ margin: 0 }}>{payments.length > 1 ? `Pago ${i + 1} de ${payments.length}` : '¿Cómo paga el cliente?'}</h3>
+            {/* lista con círculo de selección, como en el celular: se lee como "elige uno", distinto de los botones de acción */}
             <div className="pay-methods" role="group" aria-label={`Método del pago ${i + 1}`}>
               {methods.map((m) => (
                 <button key={m} aria-pressed={p.method === m} onClick={() => setP(i, { method: m })}>
-                  <span aria-hidden><PayIcon method={m} size={26} /></span>{m}
+                  <span aria-hidden><PayIcon method={m} size={26} /></span><span className="grow">{m}</span><span className="radio" aria-hidden />
                 </button>
               ))}
             </div>
@@ -300,22 +305,26 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
                 </> : <span>Aún no hay número de Nequi ni llave Bre-B: un admin los pone en Ajustes, debajo de los métodos de pago.</span>}
               </div>
             )}
-            <div className="row">
+            {payments.length > 1 && <div className="row">
               <input className="grow" type="number" inputMode="numeric" min={0} value={p.amount} onChange={(e) => setP(i, { amount: Math.round(+e.target.value) })} aria-label={`Monto del pago ${i + 1}`} />
               {payments.length > 1 && <button className="ghost" aria-label={`Quitar pago ${i + 1}`} onClick={() => setPayments(payments.filter((_, j) => j !== i))}><X size={18} /></button>}
-            </div>
+            </div>}
           </div>
         ))}
+        {/* dividir es lo raro: un nivel más adentro, para que lo común (un solo pago) quede a la vista */}
+        {!splitting && payments.length === 1 ? <button className="ghost sm" style={{ justifySelf: 'start' }} onClick={() => setSplitting(true)}><Split size={16} aria-hidden /> Dividir el pago</button> : <>
         <div className="row">
           <span className="grow muted">Dividir en</span>
           {[2, 3, 4].map((n) => <button key={n} className="sm" onClick={() => setPayments(splitEven(total, n).map((amount, i) => ({ method: payments[i]?.method ?? '', amount })))}>{n} partes</button>)}
           <button className="sm" onClick={() => setPayments([...payments, { method: '', amount: Math.max(0, total - sum) }])}>+ Pago</button>
         </div>
         <div className={`row spread ${sum === total ? '' : 'neon'}`}><span>Pagado</span><b>{money(sum)} {sum !== total && `(faltan ${money(total - sum)})`}</b></div>
+        </>}
         {cashDue > 0 && (
-          <div className="card stack">
+          <div className="card stack pay-cash">
             <div className="row">
-              <span className="grow">Efectivo recibido</span>
+              <span className="grow">¿Con cuánto paga?</span>
+              <button className="sm" aria-pressed={received === cashDue} onClick={() => setReceived(cashDue)}>Exacto</button>
               {bills(cashDue).map((b) => <button key={b} className="sm" aria-pressed={received === b} onClick={() => setReceived(b)}>{money(b)}</button>)}
             </div>
             <input type="number" inputMode="numeric" min={0} placeholder="Otro valor" aria-label="Efectivo recibido" value={received || ''} onChange={(e) => setReceived(+e.target.value)} />
@@ -348,7 +357,12 @@ function PayModal({ accountId, total, quick, onClose, onPaid }: { accountId: str
             <span className="muted" style={{ fontSize: '.8rem' }}>Demo: el envío a la DIAN y el correo son simulados. La factura queda guardada en Facturación.</span>
           </div>
         )}
-        <button className="primary" disabled={sum !== total || !feOk || short || unchosen} onClick={() => setConfirming(true)}>{unchosen ? 'Elige el tipo de pago' : 'Revisar y cerrar cuenta'}</button>
+        {/* fijo abajo, al alcance del pulgar, y dice lo que va a pasar */}
+        <div className="pay-go">
+          <button className="primary" disabled={sum !== total || !feOk || short || unchosen} onClick={() => setConfirming(true)}>
+            {unchosen ? 'Elige cómo paga' : `Cobrar ${money(total)}${payments.length === 1 ? ` en ${payments[0].method.toLowerCase()}` : ''}`}
+          </button>
+        </div>
       </div>
     </Modal>
   )
