@@ -258,7 +258,8 @@ async function pull() {
   } catch (e) {
     if (e instanceof NetError) { if (ui.online) setUi({ online: false }) }
     else if (e instanceof RevokedError) revoke(ui.user!.id, e.message)
-    else if (e instanceof AuthError) logout()
+    // la sesión dura 5 horas y se cierra a medianoche: se avisa por qué volvió la pantalla del PIN
+    else if (e instanceof AuthError) { logout(); toast('Tu sesión se cerró: entra de nuevo con tu PIN') }
   } finally { pulling = false }
   if (stale) pull()
 }

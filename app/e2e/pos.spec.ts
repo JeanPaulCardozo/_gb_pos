@@ -230,6 +230,13 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const)
     await expect(saludo).toHaveCount(0)
   })
 
+test('cuando la sesión vence, vuelve al PIN y dice por qué', async ({ page }) => {
+  await enter(page, '111111')
+  await page.route('**/sync**', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"Sesión vencida"}' }))
+  await expect(page.getByText('Tu sesión se cerró: entra de nuevo con tu PIN')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('navigation', { name: 'Secciones' })).toBeHidden()
+})
+
 test('el admin crea a una persona y el sistema le genera el PIN', async ({ page }) => {
   await enter(page, '111111')
   await page.getByRole('button', { name: 'Personal' }).click()
