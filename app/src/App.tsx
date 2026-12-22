@@ -51,7 +51,7 @@ export default function App() {
 /** Saludo al entrar con el PIN (no al recargar la página): se va solo, o antes si se toca. */
 function Welcome({ name }: { name: string }) {
   const [leaving, setLeaving] = useState(false)
-  // 2,8 s = el punto se abre y las líneas entran (≈1,4 s), se leen y salen; el CSS lleva el mismo reloj
+  // 2,8 s = el eco de luz se abre y las líneas entran (≈1,4 s), se leen y salen; el CSS lleva el mismo reloj
   useEffect(() => { const t = setTimeout(endWelcome, 2800); return () => clearTimeout(t) }, [])
   // tocarlo no lo corta en seco: sale con una transición corta
   const skip = () => { if (!leaving) { setLeaving(true); setTimeout(endWelcome, 260) } }
