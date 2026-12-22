@@ -83,6 +83,12 @@ function set(fn: (d: State) => void) {
 }
 const setUi = (patch: Partial<typeof ui>) => { ui = { ...ui, ...patch }; emit() }
 
+// Al desbloquear el celular la red tarda un instante en volver y la primera petición falla: eso no es estar sin
+// conexión. Se avisa con dos fallos seguidos, o de una si el sistema dice que no hay red.
+let netFails = 0
+const netDown = () => { netFails++; if (ui.online && (netFails >= 2 || !navigator.onLine)) setUi({ online: false }) }
+const netUp = () => { netFails = 0 }
+
 const now = () => new Date().toISOString()
 const me = () => ui.user?.id ?? '?'
 const acc = (d: State, id: string) => d.accounts.find((a) => a.id === id)!
@@ -168,14 +174,15 @@ async function drain() {
         if (op.path === '/auth/shift/end' && op.userId !== ui.user?.id && !outbox.some((x) => x.userId === op.userId)) {
           known[op.userId] = { ...who!, token: '' }; save(KNOWN_KEY, known)
         }
+        netUp()
         if (!ui.online || ui.waitingFor) setUi({ online: true, waitingFor: undefined })
       } catch (e) {
         if (e instanceof NetError) {
           // todo lo que está en la cola ya pasó en el local: al reintentar, la API no lo rechaza por conteo
           outbox.forEach((x) => { x.offline = true }); save(OUTBOX_KEY, outbox)
           for (const x of outbox) settle(x.id, QUEUED)
-          if (ui.online) setUi({ online: false })
-          retry = setTimeout(drain, RETRY_MS)
+          netDown()
+          retry = setTimeout(drain, netFails < 2 ? 1000 : RETRY_MS) // el primer fallo se reintenta enseguida
           return
         }
         if (e instanceof RevokedError) { revoke(op.userId, e.message); rev = 0; continue }
@@ -245,25 +252,28 @@ let pulling = false
 let holdPull = false
 async function pull() {
   // con cambios en cola no se trae nada: lo de la API todavía no los tiene y los borraría de la pantalla
-  if (!ui.token || outbox.length || timers.size || pulling || holdPull) return
+  if (!ui.token || outbox.length || timers.size || pulling || holdPull || document.hidden) return // con la pantalla apagada no se pregunta
   pulling = true
   const w = writes
   let stale = false
   try {
     const r = await http<SyncResult>('GET', `/sync?since=${rev}`)
+    netUp()
     if (!ui.online) setUi({ online: true })
     // si mientras tanto se escribió algo, esta respuesta ya es vieja: se pide otra
     if (outbox.length || timers.size || w !== writes) stale = true
     else apply(r)
   } catch (e) {
-    if (e instanceof NetError) { if (ui.online) setUi({ online: false }) }
+    if (e instanceof NetError) { netDown(); if (netFails < 2) setTimeout(pull, 1000) }
     else if (e instanceof RevokedError) revoke(ui.user!.id, e.message)
-    // la sesión dura 5 horas y se cierra a medianoche: se avisa por qué volvió la pantalla del PIN
+    // la sesión vence (su duración la fija la API): se avisa por qué volvió la pantalla del PIN
     else if (e instanceof AuthError) { logout(); toast('Tu sesión se cerró: entra de nuevo con tu PIN') }
   } finally { pulling = false }
   if (stale) pull()
 }
 setInterval(pull, POLL_MS)
+// al volver a la pantalla se pone al día de una vez, sin esperar el siguiente intervalo
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { drain(); pull() } })
 
 function apply(r: SyncResult) {
   rev = r.rev

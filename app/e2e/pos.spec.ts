@@ -230,6 +230,32 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const)
     await expect(saludo).toHaveCount(0)
   })
 
+test('al desbloquear el celular un fallo de red pasajero no muestra "Sin conexión"; una caída real sí', async ({ page }) => {
+  await enter(page, '111111')
+  const banner = page.getByText('Sin conexión.', { exact: false }).first()
+  const pantalla = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  let syncs = 0
+  await page.route('**/sync**', (r) => { syncs++; return r.continue() })
+  await pantalla(true)
+  await page.waitForTimeout(4_000)
+  expect(syncs).toBe(0) // con la pantalla apagada no se pregunta al servidor
+  // al prender, la primera petición falla como cuando el wifi aún se reconecta
+  let fallar = 1
+  await page.unroute('**/sync**')
+  await page.route('**/sync**', (r) => (fallar-- > 0 ? r.abort() : r.continue()))
+  await pantalla(false)
+  for (let i = 0; i < 10; i++) { await expect(banner).toHaveCount(0); await page.waitForTimeout(400) }
+  // sin red de verdad, el aviso sale
+  await page.unroute('**/sync**')
+  await page.route('**/sync**', (r) => r.abort())
+  await expect(banner).toBeVisible({ timeout: 10_000 })
+  await page.unroute('**/sync**')
+  await expect(banner).toHaveCount(0, { timeout: 10_000 })
+})
+
 test('cuando la sesión vence, vuelve al PIN y dice por qué', async ({ page }) => {
   await enter(page, '111111')
   await page.route('**/sync**', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"Sesión vencida"}' }))
